@@ -42,7 +42,29 @@ Autor: Jordan · Projeto futuro (só ideia, nada comprado) · Dezembro de 2026
 
 ## Estado
 
-Só ideia, registrada em 11/12/2026. **As peças só serão compradas depois que o João-de-Barro estiver pronto.** O mapa geral do ecossistema está em [joao-de-barro/docs/ecossistema.md](https://github.com/jordan-malovini/joao-de-barro/blob/main/docs/ecossistema.md).
+Estrutura pronta e firmware inicial (11/12/2026), ainda não testado na placa: relés com a lógica de rega do Sabiá, ligar e parar pela página, envio do estado ao Ninho. Falta agenda, tela, encoder, LoRa e MCP23017. **As peças só serão compradas depois que o João-de-Barro estiver pronto.**
+
+## Documentação e código
+
+| Onde | O quê |
+| --- | --- |
+| [firmware/](firmware/README.md) | Como compilar, gravar e abrir a página |
+| [comum/](comum/README.md) | O que é igual em todos os módulos (página, rede, ajustes, mensagem de rádio) |
+| [docs/decisoes/](docs/decisoes/) | Por que cada escolha foi feita |
+| [CHANGELOG.md](CHANGELOG.md) | Histórico de versões |
+
+## Estrutura do repositório
+
+```
+README.md  CHANGELOG.md
+comum/     base igual em todos os módulos (a original fica no ninho)
+docs/      decisões e diário
+firmware/  código (src, lib, test) e página (pagina, data)
+hardware/  esquemas, placa e caixa
+tests/     roteiros de bancada e de campo
+tools/     ferramentas (atualizar_comum.py)
+assets/    logo e fotos
+```
 
 ## Licença
 
