@@ -2,6 +2,18 @@
 
 ## [0.1] - em desenvolvimento
 
+### Mudado (11/12/2026)
+- O firmware passou a ser o do Sabiá inteiro (commit `24a906a`), sem a estação meteorológica: saíram BME280/BMP280,
+  sensor de luz, pluviômetro e anemômetro (pinos 13 e 14 livres para o LoRa).
+- O clima (temperatura, umidade, pressão, chuva e vento) passa a vir do Ninho: `climaNinhoReceber` em
+  `src/clima_ninho.cpp`. A chuva vira "basculadas" para o registro e o balanço hídrico continuarem iguais.
+  Comando serial `ninho` para testar sem a comunicação.
+- Página: marca SABIÁ LITE, endereço sabialite.local, rede SABIA-LITE. Saíram os ajustes da estação e do anemômetro;
+  ficou "Clima e solo" e "Usar o vento do Ninho". Status mostra se o clima do Ninho está chegando.
+- A página voltou a ser a do Sabiá (`data/index.html`), não a montada de `comum/`. O envio do estado ao Ninho
+  por ESP-NOW da primeira versão saiu e volta junto com a comunicação.
+- Workflow copiado do Sabiá: testes, compilação das duas placas (esp32s3 e esp32s3-n16r8) e Releases.
+
 ### Adicionado
 - Estrutura do repositório no padrão do Sabiá e do João-de-Barro.
 - Base comum (`comum/`): página com a mesma cara do Sabiá (barra lateral, guias embaixo, Ajustes com senha,

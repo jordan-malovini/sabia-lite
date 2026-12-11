@@ -1,33 +1,33 @@
 # Firmware do Sabiá Lite
 
-PlatformIO (extensão do VS Code). Abra a pasta `firmware/` no VS Code.
+É o firmware do [Sabiá](https://github.com/jordan-malovini/sabia/tree/main/firmware) (commit `24a906a`) sem a
+estação meteorológica. Compila, grava e funciona do mesmo jeito; o que muda está abaixo.
 
-| Tarefa | Comando |
+## O que é diferente do Sabiá
+
+| Sabiá | Sabiá Lite |
 | --- | --- |
-| Compilar | `pio run -e esp32s3` |
-| Gravar na placa | `pio run -e esp32s3 -t upload` |
-| Testes da lógica no computador | `pio test -e native` |
-| Monitor serial | `pio device monitor` |
+| BME280/BMP280 e sensor de luz no I2C | não tem; temperatura, umidade e pressão vêm do Ninho |
+| Pluviômetro no GPIO 14 | não tem; a chuva do dia vem do Ninho e vira basculadas (`ajustes.mmPorBasculada`) |
+| Anemômetro no GPIO 13 | não tem; "Usar o vento do Ninho" em Ajustes troca o vento da previsão pelo da estação |
+| sabia.local, rede SABIA | sabialite.local, rede SABIA-LITE |
+| Memória (NVS) "sabia" | "sabialite" |
 
-**Gravar sem compilar:** cada compilação na `main` publica em **Releases** ("Firmware mais recente") o
-`sabia-lite-esp32s3-completo.bin` (gravar no endereço 0x0 pelo <https://espressif.github.io/esptool-js/>) e o
-`sabia-lite-esp32s3-app.bin` (para atualizar pelo Wi-Fi em Ajustes > Sistema).
+O clima entra por uma função só, `climaNinhoReceber(leitura, chuvaHojeMm)` em `src/clima_ninho.cpp`. É ali que a
+comunicação com o Ninho vai chegar. Sem notícia por 15 minutos, o clima conta como "sem leitura" (o Sabiá faz o
+mesmo quando o sensor some) e o vento volta para a previsão.
 
-**Primeira vez:** o módulo liga a rede própria **SabiaLite-Sabia-Lite** (senha `sabia1234`). Conecte o celular e abra
-`http://192.168.4.1`. Em Ajustes > Rede, informe o Wi-Fi da casa; depois a página abre em `http://sabialite.local`.
-Senha da página de fábrica: `sabia1234`.
+## Testar sem o Ninho
 
-**Ver a página sem placa:** abra `data/index.html` direto no navegador (modo demonstração, qualquer senha).
+No monitor serial (115200):
 
-## Pastas
+```
+ninho 27.5 64 1011 3.2 2.1 4.0
+```
 
-| Pasta | Conteúdo |
-| --- | --- |
-| `pagina/` | `modulo.json` (nome, guias, grupos de Ajustes) e as partes da página que só este módulo tem |
-| `data/index.html` | Página montada (não edite: é gerada por `../comum/firmware/montar_pagina.py` a cada compilação) |
-| `src/main.cpp` | O que é só deste módulo; a rede e a página vêm de `../comum/firmware/ComumRede` |
-| `lib/` | Lógica testável no computador |
-| `test/` | Testes (`test_comum` testa a parte comum) |
-| `include/pinos.h` | Pinos |
+= temperatura °C, umidade %, pressão hPa, chuva de hoje mm, vento m/s, rajada m/s.
 
-**Placa:** ESP32-S3, relés nos mesmos pinos do Sabiá (setores 4, 5, 6, 7, 15, 16, 17, 18; bomba 47). A lógica de rega em `lib/Irrigacao` veio do Sabiá (veja `lib/Irrigacao/ORIGEM.md`). Ainda não testado na placa.
+## Compilar
+
+Igual ao Sabiá: `pio run -e esp32s3` (ou `esp32s3-n16r8`) e `pio test -e native`. O GitHub Actions faz isso a cada
+push e publica o firmware em Releases quando entra na main.

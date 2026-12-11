@@ -1,8 +1,4 @@
-# Compila o firmware do SABIÁ LITE e publica os arquivos prontos para gravar
-# na página de Releases ("Firmware mais recente").
-#
-#   sabia-lite-esp32s3-completo.bin  -> gravar no endereço 0x0 (placa nova ou apagada)
-#   sabia-lite-esp32s3-app.bin       -> só o programa: gravar pelo Wi-Fi (Ajustes > Sistema)
+# Testa, compila e publica o firmware do SABIÁ LITE (cópia do workflow do Sabiá).
 
 name: Firmware
 
@@ -10,71 +6,120 @@ on:
   push:
     branches: [main]
     paths: ["firmware/**", "comum/**", ".github/workflows/firmware.yml"]
-  # Em PR só compila e testa (o arquivo fica em Artifacts); publica só na main.
   pull_request:
     paths: ["firmware/**", "comum/**", ".github/workflows/firmware.yml"]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  compilar:
+  testes:
+    name: Testes no computador
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - uses: actions/cache@v4
         with:
-          path: ~/.platformio
-          key: pio-${{ hashFiles('firmware/platformio.ini') }}
-
-      - name: Instalar PlatformIO e esptool
-        run: pip install platformio esptool
-
-      - name: Testes da lógica (computador)
-        working-directory: firmware
+          path: |
+            ~/.cache/pip
+            ~/.platformio
+          key: pio-native-${{ hashFiles('firmware/platformio.ini') }}
+      - name: Instalar PlatformIO
+        run: pip install platformio
+      - name: Rodar testes
         run: pio test -e native
 
-      - name: Compilar para ESP32-S3
+  compilar:
+    name: Compilar (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [esp32s3, esp32s3-n16r8]
+    defaults:
+      run:
         working-directory: firmware
-        run: pio run -e esp32s3
-
-      - name: Página montada está em dia
-        run: git diff --exit-code firmware/data/index.html || (echo "Rode a compilação e faça commit de firmware/data/index.html" && exit 1)
-
-      - name: Montar o arquivo completo (0x0)
-        working-directory: firmware
-        run: |
-          B=.pio/build/esp32s3
-          BOOT_APP0=$(find ~/.platformio/packages -path '*framework-arduinoespressif32/tools/partitions/boot_app0.bin' | head -1)
-          mkdir -p saida
-          python -m esptool --chip esp32s3 merge-bin -o saida/sabia-lite-esp32s3-completo.bin \
-            --flash-mode keep --flash-freq keep --flash-size keep \
-            0x0 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOT_APP0" 0x10000 $B/firmware.bin
-          cp $B/firmware.bin saida/sabia-lite-esp32s3-app.bin
-          ls -l saida
-
-      - uses: actions/upload-artifact@v4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          name: firmware-esp32s3
-          path: firmware/saida/*.bin
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio
+          key: pio-esp32-${{ hashFiles('firmware/platformio.ini') }}
+      - name: Instalar PlatformIO
+        run: pip install platformio
+      - name: Compilar
+        run: pio run -e ${{ matrix.env }}
+      - name: Conferir a imagem do Wokwi
+        if: matrix.env == 'esp32s3'
+        run: |
+          python -m esptool image_info .pio/build/esp32s3/firmware.bin | head -5 || true
+          ls -l .pio/build/esp32s3/sabia-lite-wokwi.bin .pio/build/esp32s3/firmware.bin
+          # O programa começa em 0x10000 dentro da imagem e tem de ser idêntico ao firmware.bin.
+          python - <<'PY'
+          a = open(".pio/build/esp32s3/sabia-lite-wokwi.bin", "rb").read()
+          b = open(".pio/build/esp32s3/firmware.bin", "rb").read()
+          assert a[0x10000:0x10000 + len(b)] == b, "programa fora do lugar na imagem"
+          assert a[0x8000:0x8002] == b"\xaa\x50", "tabela de particoes ausente"
+          # Toda partição tem de caber nos 4 MB de flash do Wokwi.
+          import struct
+          for i in range(0x8000, 0x9000, 32):
+              if a[i:i + 2] != b"\xaa\x50":
+                  break
+              inicio, tamanho = struct.unpack("<II", a[i + 4:i + 12])
+              rotulo = a[i + 12:i + 28].rstrip(b"\0").decode()
+              assert inicio + tamanho <= 0x400000, "particao %s passa de 4 MB" % rotulo
+              print("particao", rotulo, hex(inicio), hex(tamanho))
+          assert len(b) <= 0x300000, "programa maior que a particao de 3 MB"
+          print("imagem ok:", len(a), "bytes")
+          PY
+      - name: Guardar o firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.env }}
+          path: |
+            firmware/.pio/build/${{ matrix.env }}/firmware.bin
+            firmware/.pio/build/${{ matrix.env }}/sabia-lite-*.bin
+          if-no-files-found: error
+          retention-days: 14
 
-      - name: Publicar em Releases
-        if: github.event_name != 'pull_request'
+  # Cada firmware que entra na main vira uma versão em Releases, com os dois
+  # arquivos prontos para baixar. O link fixo da mais nova é:
+  # https://github.com/jordan-malovini/sabia-lite/releases/latest/download/firmware.bin
+  publicar:
+    name: Publicar em Releases
+    needs: [testes, compilar]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware-esp32s3-n16r8
+          path: saida
+      - name: Criar a versão
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTAS="Compilado de ${GITHUB_REF_NAME} (${GITHUB_SHA::7}) em $(date -u +%d/%m/%Y).
+          versao="v$(date -u +%Y.%m.%d)-${{ github.run_number }}"
+          msg=$(curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/${{ github.repository }}/commits/${{ github.sha }} | python3 -c 'import sys,json; print(json.load(sys.stdin)["commit"]["message"].splitlines()[-1] if True else "")' || true)
+          cat > notas.md <<NOTAS
+          **Qual arquivo usar**
 
-          - sabia-lite-esp32s3-completo.bin: gravar no endereço 0x0 (ex.: https://espressif.github.io/esptool-js/).
-          - sabia-lite-esp32s3-app.bin: só o programa, para gravar pelo Wi-Fi (Ajustes > Sistema)."
-          if gh release view firmware-mais-recente >/dev/null 2>&1; then
-            gh release delete firmware-mais-recente --yes --cleanup-tag
-          fi
-          gh release create firmware-mais-recente firmware/saida/*.bin \
-            --target "$GITHUB_SHA" --title "Firmware mais recente (ESP32-S3)" --notes "$NOTAS" --latest
+          - **firmware.bin**: o de sempre. Pela página do Sabiá Lite (Ajustes > Sistema > Atualizar o firmware) ou pelo cabo em **0x10000**. Mantém ajustes, senha e registro.
+          - **sabia-lite-n16r8-completo.bin**: só pelo cabo, em **0x0**, para placa nova ou para recomeçar do zero. **Apaga os ajustes.**
+
+          Mudança mais recente: ${msg}
+          NOTAS
+          gh release create "$versao" saida/firmware.bin saida/sabia-lite-*.bin \
+            -R ${{ github.repository }} --target ${{ github.sha }} --latest \
+            --title "Firmware $versao" --notes-file notas.md
