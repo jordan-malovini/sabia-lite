@@ -42,7 +42,9 @@ Autor: Jordan · Projeto futuro (só ideia, nada comprado) · Dezembro de 2026
 
 ## Estado
 
-Estrutura pronta e firmware inicial (11/12/2026), ainda não testado na placa: relés com a lógica de rega do Sabiá, ligar e parar pela página, envio do estado ao Ninho. Falta agenda, tela, encoder, LoRa e MCP23017. **As peças só serão compradas depois que o João-de-Barro estiver pronto.**
+Firmware (11/12/2026): é o **firmware inteiro do Sabiá** (agenda A/B/C, fila, bomba, tela e encoder, balanço hídrico, retomada depois de queda de energia, previsão do tempo, registro, Google Drive, página igual) **sem a estação meteorológica**: saíram o BME280/BMP280, o sensor de luz, o pluviômetro e o anemômetro. Os pinos 13 e 14 ficaram livres para o LoRa.
+
+O clima agora tem um lugar para chegar do Ninho (`climaNinhoReceber` em `firmware/src/clima_ninho.cpp`). Enquanto a comunicação não existe, dá para testar pelo monitor serial com o comando `ninho`. Ainda não testado na placa. **Falta:** a comunicação com o Ninho, o LoRa e o MCP23017. **As peças só serão compradas depois que o João-de-Barro estiver pronto.**
 
 ## Documentação e código
 
