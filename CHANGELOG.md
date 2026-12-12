@@ -2,6 +2,10 @@
 
 ## [0.1] - em desenvolvimento
 
+### Adicionado (12/12/2026)
+- `tools/drive`, `tools/painel`, `tools/painel-drive` e `docs/drive.md` copiados do Sabiá, com o nome SABIA-LITE
+  (pasta `SABIA-LITE` no Drive). O firmware já envia ao Drive igual ao Sabiá; faltava o script que recebe.
+
 ### Mudado (11/12/2026)
 - O firmware passou a ser o do Sabiá inteiro (commit `24a906a`), sem a estação meteorológica: saíram BME280/BMP280,
   sensor de luz, pluviômetro e anemômetro (pinos 13 e 14 livres para o LoRa).
