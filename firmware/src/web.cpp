@@ -507,6 +507,7 @@ static void tratarEstado() {
     sistema["anemometro"] = ajustes.anemometroAtivo;  // "usar o vento do Ninho"
     sistema["climaNinho"] = climaNinhoRecente();
     sistema["temEstacao"] = climaNinhoTemEstacao();  // sem Bem-te-vi a página esconde o clima
+    soloNinhoEstado(sistema["solo"].to<JsonArray>());   // sensores de solo que o Ninho mandou
     if (const char* nome = sensoresNomeClima()) sistema["sensorClima"] = nome;
     else sistema["sensorClima"] = static_cast<const char*>(nullptr);
     sistema["ligadoHa"] = static_cast<uint32_t>(esp_timer_get_time() / 1000000LL);
@@ -674,6 +675,7 @@ static const char* executarComando(JsonVariantConst c) {
     climaNinhoReceber(l, chuva);
     return nullptr;
   }
+  if (strcmp(acao, "soloNinho") == 0) return soloNinhoReceber(c["sensores"].as<JsonArrayConst>());
   if (strcmp(acao, "retomar") == 0 || strcmp(acao, "cancelarRetomada") == 0) {
     if (!retomada.aguardando()) return "Não há rega esperando para retomar";
     if (acao[0] == 'r') retomada.retomarAgora();

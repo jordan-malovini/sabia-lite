@@ -14,6 +14,7 @@
 #include "Controlador.h"
 #include "Registro.h"
 #include "Retomada.h"
+#include "Solo.h"
 #include "interface.h"
 
 namespace sabia {
@@ -53,7 +54,11 @@ void configAplicar(JsonVariantConst cfg); // passa a valer para o controlador
 void climaNinhoReceber(const Leitura& leitura, float chuvaHojeMm);  // gancho da comunicação com o Ninho
 uint32_t climaNinhoPulsosChuva();        // chuva do Ninho convertida em basculadas
 bool climaNinhoRecente();                // chegou clima do Ninho nos últimos 15 min
-bool climaNinhoTemEstacao();             // chegou clima nas últimas 24 h: há Bem-te-vi (a página mostra o clima)
+bool climaNinhoTemEstacao();
+// Solo dos João-de-Barro, pelo Ninho (solo_ninho.cpp)
+const char* soloNinhoReceber(JsonArrayConst lista);  // nullptr = aceitou
+bool soloDoSetor(uint8_t setor, float& umidade, uint32_t& idadeS, LimitesSolo& lim);  // false = setor sem sensor ou sem notícia
+void soloNinhoEstado(JsonArray saida);             // chegou clima nas últimas 24 h: há Bem-te-vi (a página mostra o clima)
 void sensoresIniciar();
 void sensoresVarrerI2c();               // lista no serial quem responde no I2C
 bool sensoresTick(uint32_t agoraMs);     // true quando fez uma leitura nova

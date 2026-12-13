@@ -50,6 +50,25 @@ class DecisorClima : public Decisor {
         return 0;
       }
     }
+    // Com sensor de solo e leitura de até 2 h, o solo decide (lib/Irrigacao/src/Solo.h)
+    float umidade;
+    uint32_t idade;
+    LimitesSolo lim;
+    if (soloDoSetor(setor, umidade, idade, lim)) {
+      FaixaSolo faixa;
+      bool valeu;
+      const uint32_t maximo = ajustes.controlador.tempoMaximoSetorS[setor - 1];
+      const uint32_t pelo = regaPeloSolo(umidade, idade, lim, programadaS, maximo, &faixa, &valeu);
+      if (valeu) {
+        if (pelo == 0) snprintf(texto, sizeof(texto), "Setor %u: solo encharcado (%.0f%%), nao regou", setor, static_cast<double>(umidade));
+        else if (pelo > programadaS) snprintf(texto, sizeof(texto), "Setor %u: solo critico (%.0f%%), regou %lu min", setor, static_cast<double>(umidade), static_cast<unsigned long>((pelo + 30) / 60));
+        else snprintf(texto, sizeof(texto), "Setor %u: solo %s (%.0f%%), tempo programado", setor, faixa == FaixaSolo::Ideal ? "ideal" : "em atencao", static_cast<double>(umidade));
+        registrarEvento(texto);
+        return pelo;
+      }
+      snprintf(texto, sizeof(texto), "Setor %u: leitura do solo velha, seguiu sem ela", setor);
+      registrarEvento(texto);
+    }
     if (!ajustes.balancoHidrico) return programadaS;
     uint32_t ajustada = balanco.ajustar(setor, programadaS);
     if (ajustada == 0) {

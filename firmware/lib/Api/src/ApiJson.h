@@ -62,6 +62,9 @@ struct Ajustes {
   uint16_t janelaInicio[NUM_SETORES] = {};
   uint16_t janelaFim[NUM_SETORES] = {};
 
+  // Sensor de solo de cada setor (o nome do João-de-Barro, vindo pelo Ninho; vazio = nenhum)
+  char soloSensor[NUM_SETORES][32] = {};
+
   // Relógio
   bool ntp = true;
   int16_t fusoMin = -180;       // diferença para o UTC
