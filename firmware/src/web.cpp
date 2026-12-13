@@ -659,6 +659,21 @@ static const char* executarComando(JsonVariantConst c) {
     registrarEvento("Hora acertada pela pagina");
     return nullptr;
   }
+  if (strcmp(acao, "climaNinho") == 0) {
+    // O Ninho repassa o clima do Bem-te-vi (a cada 5 min). Campo ausente ou null = sem leitura.
+    auto valor = [&c](const char* k) { return c[k].is<float>() || c[k].is<int>() ? c[k].as<float>() : NAN; };
+    Leitura l;
+    l.tempC = valor("temperatura");
+    l.umidadePct = valor("umidade");
+    l.pressaoHpa = valor("pressao");
+    l.ventoMs = valor("vento_ms");
+    l.rajadaMs = valor("rajada_ms");
+    const float chuva = valor("chuva_hoje_mm");
+    if (isnan(l.tempC) && isnan(l.umidadePct) && isnan(l.pressaoHpa) && isnan(chuva) && isnan(l.ventoMs))
+      return "Clima vazio";  // sem nenhuma medida não conta como estação
+    climaNinhoReceber(l, chuva);
+    return nullptr;
+  }
   if (strcmp(acao, "retomar") == 0 || strcmp(acao, "cancelarRetomada") == 0) {
     if (!retomada.aguardando()) return "Não há rega esperando para retomar";
     if (acao[0] == 'r') retomada.retomarAgora();

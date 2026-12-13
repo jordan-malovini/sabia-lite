@@ -2,6 +2,10 @@
 
 ## [0.1] - em desenvolvimento
 
+### Adicionado (13/12/2026)
+- Comando `climaNinho` no `/api/comando`: é por ele que o Ninho entrega o clima do Bem-te-vi (antes o clima só
+  entrava pelo comando `ninho` do monitor serial). Clima vazio é recusado e não conta como estação.
+
 ### Mudado (13/12/2026)
 - Sem Bem-te-vi a página fica só com a irrigação: os números do clima (chuva, temperatura, chuva no mês, evaporação
   e vento), a barra "Água no solo" de cada setor e a guia Clima só aparecem quando chegou clima do Ninho nas últimas 24 h (`sistema.temEstacao` no
