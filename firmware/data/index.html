@@ -1047,7 +1047,7 @@ async function desenharClima() {
     `<p class="suave pequeno" style="margin-top:6px">Pressão caindo rápido costuma anunciar chuva.</p>`);
   html += cartaoGrafico(`Vento (m/s)${hoje ? "" : " · média e maior rajada do dia"}`,
     graficoLinhas([{ valores: h.ventoMs || [], cor: "#2C7A7B", nome: "Vento" }, { valores: h.rajadaMs || [], cor: "#9C4221", nome: "Rajada" }], h.rotulos,
-      { descricao: "Vento médio e rajada", unidade: "m/s", vazio: "Sem leituras de vento neste período (o vento só é gravado com "Usar o vento do Ninho" ligado).", folga: 1 }),
+      { descricao: "Vento médio e rajada", unidade: "m/s", vazio: "Sem leituras de vento neste período (o vento só é gravado com “Usar o vento do Ninho” ligado).", folga: 1 }),
     temDados(h.ventoMs) || temDados(h.rajadaMs) ? `<div class="legenda"><span><i style="background:#2C7A7B"></i>vento médio</span><span><i style="background:#9C4221"></i>rajada</span></div>` : "");
   if (!hoje) html += cartaoGrafico("Evaporação estimada (ET0, mm)", graficoBarras(h.et0Mm, h.rotulos, "#B7791F", { descricao: "Evapotranspiração por dia", unidade: "mm" }));
   $("#graficosClima").innerHTML = html;
