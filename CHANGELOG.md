@@ -2,6 +2,11 @@
 
 ## [0.1] - em desenvolvimento
 
+### Atualizado (13/12/2026)
+- Base comum 0.4.0: ajustes pelo rádio em pedaços (`ComumLogica/src/Ajustes.h`, com testes) e o lado do módulo
+  (`ComumRede/src/AjustesRadio.h`); `lerConfig()` e `aplicarConfig()` na base, usados pela página e pelo rádio.
+- O Sabiá Lite ainda não tem rádio: quando o LoRa dele existir, basta ligar `ajustesRadioReceber()` como no Bem-te-vi.
+
 ### Mudado (13/12/2026)
 - Página pronta para aparecer dentro do Ninho: endereços relativos ("./api/...", funcionam direto e pelo Ninho em
   `/m/<n>/`) e `?embutido` no endereço mostra só os Ajustes, sem menu. O Ninho usa isso em Ajustes de cada módulo,
