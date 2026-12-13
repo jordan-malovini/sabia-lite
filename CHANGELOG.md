@@ -4,7 +4,7 @@
 
 ### Mudado (13/12/2026)
 - Sem Bem-te-vi a página fica só com a irrigação: os números do clima (chuva, temperatura, chuva no mês, evaporação
-  e vento) e a guia Clima só aparecem quando chegou clima do Ninho nas últimas 24 h (`sistema.temEstacao` no
+  e vento), a barra "Água no solo" de cada setor e a guia Clima só aparecem quando chegou clima do Ninho nas últimas 24 h (`sistema.temEstacao` no
   `/api/estado`). Na demonstração, `?sem-estacao` no fim do endereço mostra como fica sem a estação.
 
 ### Atualizado (13/12/2026)

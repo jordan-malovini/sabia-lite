@@ -839,7 +839,7 @@ function desenharSetores() {
       <div class="corpo">
         <button class="nome" data-config-setor="${n}">${esc(s.nome)} · ${s.tipo === "aspersao" ? "Aspersão" : "Gotejo"}</button>
         <p class="situacao">${situacao}</p>
-        ${info.saldoPct == null ? "" : `<div class="barra"><div style="width:${info.saldoPct}%;background:${corSaldo(info.saldoPct)}"></div></div>
+        ${info.saldoPct == null || !temEstacao() ? "" : `<div class="barra"><div style="width:${info.saldoPct}%;background:${corSaldo(info.saldoPct)}"></div></div>
         <p class="suave" style="font-size:11px;margin-top:4px">Água no solo ${info.saldoPct}%</p>`}
       </div>${botao}</div>`;
   });
