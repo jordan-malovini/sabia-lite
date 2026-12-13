@@ -506,6 +506,7 @@ static void tratarEstado() {
     previsao["erro"] = previsaoErro()[0] ? previsaoErro() : static_cast<const char*>(nullptr);
     sistema["anemometro"] = ajustes.anemometroAtivo;  // "usar o vento do Ninho"
     sistema["climaNinho"] = climaNinhoRecente();
+    sistema["temEstacao"] = climaNinhoTemEstacao();  // sem Bem-te-vi a página esconde o clima
     if (const char* nome = sensoresNomeClima()) sistema["sensorClima"] = nome;
     else sistema["sensorClima"] = static_cast<const char*>(nullptr);
     sistema["ligadoHa"] = static_cast<uint32_t>(esp_timer_get_time() / 1000000LL);
@@ -656,6 +657,21 @@ static const char* executarComando(JsonVariantConst c) {
       return "Hora fora da faixa";
     }
     registrarEvento("Hora acertada pela pagina");
+    return nullptr;
+  }
+  if (strcmp(acao, "climaNinho") == 0) {
+    // O Ninho repassa o clima do Bem-te-vi (a cada 5 min). Campo ausente ou null = sem leitura.
+    auto valor = [&c](const char* k) { return c[k].is<float>() || c[k].is<int>() ? c[k].as<float>() : NAN; };
+    Leitura l;
+    l.tempC = valor("temperatura");
+    l.umidadePct = valor("umidade");
+    l.pressaoHpa = valor("pressao");
+    l.ventoMs = valor("vento_ms");
+    l.rajadaMs = valor("rajada_ms");
+    const float chuva = valor("chuva_hoje_mm");
+    if (isnan(l.tempC) && isnan(l.umidadePct) && isnan(l.pressaoHpa) && isnan(chuva) && isnan(l.ventoMs))
+      return "Clima vazio";  // sem nenhuma medida não conta como estação
+    climaNinhoReceber(l, chuva);
     return nullptr;
   }
   if (strcmp(acao, "retomar") == 0 || strcmp(acao, "cancelarRetomada") == 0) {

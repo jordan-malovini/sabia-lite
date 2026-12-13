@@ -2,6 +2,19 @@
 
 ## [0.1] - em desenvolvimento
 
+### Adicionado (13/12/2026)
+- Comando `climaNinho` no `/api/comando`: é por ele que o Ninho entrega o clima do Bem-te-vi (antes o clima só
+  entrava pelo comando `ninho` do monitor serial). Clima vazio é recusado e não conta como estação.
+
+### Mudado (13/12/2026)
+- Sem Bem-te-vi a página fica só com a irrigação: os números do clima (chuva, temperatura, chuva no mês, evaporação
+  e vento), a barra "Água no solo" de cada setor e a guia Clima só aparecem quando chegou clima do Ninho nas últimas 24 h (`sistema.temEstacao` no
+  `/api/estado`). Na demonstração, `?sem-estacao` no fim do endereço mostra como fica sem a estação.
+
+### Atualizado (13/12/2026)
+- Base comum 0.3.0: o gráfico comum ganhou pontos soltos (um por leitura), troca de forma na Semana e no Mês,
+  séries só na dica e cartões que somem; a guia Clima ganhou o gráfico de raios (só aparece com detector).
+
 ### Atualizado (13/12/2026)
 - Pasta `comum/` na versão 0.2.0 (gráficos do Clima). A página do Sabiá Lite não muda.
 
