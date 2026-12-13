@@ -3,6 +3,10 @@
 ## [0.1] - em desenvolvimento
 
 ### Atualizado (13/12/2026)
+- Base comum 0.3.0: o gráfico comum ganhou pontos soltos (um por leitura), troca de forma na Semana e no Mês,
+  séries só na dica e cartões que somem; a guia Clima ganhou o gráfico de raios (só aparece com detector).
+
+### Atualizado (13/12/2026)
 - Pasta `comum/` na versão 0.2.0 (gráficos do Clima). A página do Sabiá Lite não muda.
 
 ### Adicionado (12/12/2026)
