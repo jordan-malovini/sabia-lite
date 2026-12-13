@@ -210,6 +210,7 @@ void configPadrao(JsonDocument& doc) {
     janela.add("00:00");
     janela.add("23:59");
     s["fator"] = 1.0;
+    s["soloSensor"] = "";
   }
 
   JsonObject estacao = doc["estacao"].to<JsonObject>();
@@ -304,6 +305,7 @@ const char* validarConfig(JsonVariantConst c) {
     JsonArrayConst janela = s["janela"].as<JsonArrayConst>();
     if (janela.size() != 2 || !horaDeTexto(janela[0].as<const char*>(), m) || !horaDeTexto(janela[1].as<const char*>(), m))
       return erroSetor(i + 1, "janela de horário inválida");
+    if (!s["soloSensor"].isNull() && !texto(s["soloSensor"], 0, 31)) return erroSetor(i + 1, "nome do sensor de solo muito longo");
   }
 
   JsonArrayConst programas = c["programas"].as<JsonArrayConst>();
@@ -434,6 +436,8 @@ void lerAjustes(JsonVariantConst c, Ajustes& a) {
       a.janelaInicio[i] = inicio;
       a.janelaFim[i] = fim;
     }
+    strncpy(a.soloSensor[i], s["soloSensor"] | "", sizeof(a.soloSensor[i]) - 1);
+    a.soloSensor[i][sizeof(a.soloSensor[i]) - 1] = 0;
     if (maxMin * 60UL > maior) maior = maxMin * 60UL;
   }
   a.controlador.tempoMaximoS = maior;

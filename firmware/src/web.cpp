@@ -32,6 +32,7 @@
 
 #include "pagina_gz.h"
 #include "pinos.h"
+#include "RadioLora.h"
 #include "sistema.h"
 
 #if __has_include("secrets.h")
@@ -507,6 +508,8 @@ static void tratarEstado() {
     sistema["anemometro"] = ajustes.anemometroAtivo;  // "usar o vento do Ninho"
     sistema["climaNinho"] = climaNinhoRecente();
     sistema["temEstacao"] = climaNinhoTemEstacao();  // sem Bem-te-vi a página esconde o clima
+    soloNinhoEstado(sistema["solo"].to<JsonArray>());   // sensores de solo que o Ninho mandou
+    soloPedidosEstado(sistema["soloPedidos"].to<JsonArray>(), d);  // quando cada sensor deve medir
     if (const char* nome = sensoresNomeClima()) sistema["sensorClima"] = nome;
     else sistema["sensorClima"] = static_cast<const char*>(nullptr);
     sistema["ligadoHa"] = static_cast<uint32_t>(esp_timer_get_time() / 1000000LL);
@@ -674,6 +677,7 @@ static const char* executarComando(JsonVariantConst c) {
     climaNinhoReceber(l, chuva);
     return nullptr;
   }
+  if (strcmp(acao, "soloNinho") == 0) return soloNinhoReceber(c["sensores"].as<JsonArrayConst>());
   if (strcmp(acao, "retomar") == 0 || strcmp(acao, "cancelarRetomada") == 0) {
     if (!retomada.aguardando()) return "Não há rega esperando para retomar";
     if (acao[0] == 'r') retomada.retomarAgora();
@@ -760,6 +764,7 @@ static void tratarLerConfig() {
     configCarregar(doc);
     JsonArray programas = doc["programas"].to<JsonArray>();
     for (uint8_t i = 0; i < NUM_PROGRAMAS; i++) programaParaJson(agenda.programa(i), programas.add<JsonObject>());
+    comum::loraLerConfig(doc.as<JsonObject>());  // pinos do rádio LoRa (gravados à parte, base comum)
     serializeJson(doc, corpo);
   }
   responderJson(corpo);
@@ -774,6 +779,7 @@ static void tratarGravarConfig() {
   {
     Trava t;
     const char* invalido = validarConfig(doc.as<JsonVariantConst>());
+    if (invalido == nullptr) invalido = comum::loraAplicarConfig(doc.as<JsonVariantConst>());  // vale ao reiniciar
     if (invalido != nullptr) {
       erro = invalido;
     } else {

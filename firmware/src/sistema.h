@@ -14,6 +14,7 @@
 #include "Controlador.h"
 #include "Registro.h"
 #include "Retomada.h"
+#include "Solo.h"
 #include "interface.h"
 
 namespace sabia {
@@ -54,6 +55,15 @@ void climaNinhoReceber(const Leitura& leitura, float chuvaHojeMm);  // gancho da
 uint32_t climaNinhoPulsosChuva();        // chuva do Ninho convertida em basculadas
 bool climaNinhoRecente();                // chegou clima do Ninho nos últimos 15 min
 bool climaNinhoTemEstacao();             // chegou clima nas últimas 24 h: há Bem-te-vi (a página mostra o clima)
+// Solo dos João-de-Barro, pelo Ninho (solo_ninho.cpp)
+const char* soloNinhoReceber(JsonArrayConst lista);  // nullptr = aceitou
+bool soloDoSetor(uint8_t setor, float& umidade, uint32_t& idadeS, LimitesSolo& lim);  // false = setor sem sensor ou sem notícia
+void soloNinhoEstado(JsonArray saida);
+void soloRadioReceber(uint16_t id, float umidade, uint32_t idadeS);  // João-de-Barro ouvido pelo LoRa
+// Rádio LoRa (radio.cpp, base comum ComumRadio)
+void radioIniciar();             // antes do display: os dois dividem o barramento SPI
+void radioTick(uint32_t agoraMs);
+void soloPedidosEstado(JsonArray saida, const DadosTela& d);  // quando cada sensor deve medir (para o Ninho)
 void sensoresIniciar();
 void sensoresVarrerI2c();               // lista no serial quem responde no I2C
 bool sensoresTick(uint32_t agoraMs);     // true quando fez uma leitura nova
