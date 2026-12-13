@@ -62,7 +62,8 @@ static bool proximoArquivo(uint32_t& dia, String& conteudo, String& url) {
 static bool transmitir(uint32_t dia, const String& conteudo, const String& url) {
   char data[11];
   dataDeDias(dia, data);
-  String destino = url + (url.indexOf('?') < 0 ? "?dia=" : "&dia=") + data;
+  // &modulo=: para o script único do Drive (Sitio.gs) saber de quem é; o script antigo ignora
+  String destino = url + (url.indexOf('?') < 0 ? "?dia=" : "&dia=") + data + "&modulo=sabialite";
   String confirmacao, resposta;
   int codigo;
   {
