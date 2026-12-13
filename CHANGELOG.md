@@ -2,6 +2,12 @@
 
 ## [0.1] - em desenvolvimento
 
+### Mudado (13/12/2026)
+- Sem Bem-te-vi a página fica só com a irrigação: os números do clima (chuva, temperatura, chuva no mês, evaporação
+  e vento) e a guia Clima só aparecem quando chegou clima do Ninho nas últimas 24 h (`sistema.temEstacao` no
+  `/api/estado`). Na demonstração, `?sem-estacao` no fim do endereço mostra como fica sem a estação.
+- Página voltou a abrir (aspas no aviso do vento).
+
 ### Adicionado (12/12/2026)
 - `tools/drive`, `tools/painel`, `tools/painel-drive` e `docs/drive.md` copiados do Sabiá, com o nome SABIA-LITE
   (pasta `SABIA-LITE` no Drive). O firmware já envia ao Drive igual ao Sabiá; faltava o script que recebe.
