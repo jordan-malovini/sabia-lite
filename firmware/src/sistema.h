@@ -59,6 +59,10 @@ bool climaNinhoTemEstacao();             // chegou clima nas últimas 24 h: há 
 const char* soloNinhoReceber(JsonArrayConst lista);  // nullptr = aceitou
 bool soloDoSetor(uint8_t setor, float& umidade, uint32_t& idadeS, LimitesSolo& lim);  // false = setor sem sensor ou sem notícia
 void soloNinhoEstado(JsonArray saida);
+void soloRadioReceber(uint16_t id, float umidade, uint32_t idadeS);  // João-de-Barro ouvido pelo LoRa
+// Rádio LoRa (radio.cpp, base comum ComumRadio)
+void radioIniciar();             // antes do display: os dois dividem o barramento SPI
+void radioTick(uint32_t agoraMs);
 void soloPedidosEstado(JsonArray saida, const DadosTela& d);  // quando cada sensor deve medir (para o Ninho)
 void sensoresIniciar();
 void sensoresVarrerI2c();               // lista no serial quem responde no I2C

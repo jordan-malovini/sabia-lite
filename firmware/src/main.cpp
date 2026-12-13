@@ -631,6 +631,7 @@ void setup() {
   }
   carregarAgenda();
 
+  radioIniciar();  // antes do display (dividem o SPI: o primeiro begin vale)
   interfaceIniciar();
   sensoresIniciar();
   registroIniciar();  // pode levar alguns segundos na primeira vez (formata a memória)
@@ -707,6 +708,7 @@ void loop() {
   cuidarDoVento(agora);
   registroTick(lerDados(), climaNinhoPulsosChuva());
   acompanharRegas(agora);
+  radioTick(agora);
   ledTick(agora, controlador.setorAtivo() != 0);
 
   DadosTela dados = lerDados();

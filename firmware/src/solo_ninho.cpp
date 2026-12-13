@@ -64,6 +64,18 @@ bool soloDoSetor(uint8_t setor, float& umidade, uint32_t& idadeS, LimitesSolo& l
   return true;
 }
 
+// Um João-de-Barro ouvido direto pelo rádio LoRa (radio.cpp): entra como "Sensor <id>"
+void soloRadioReceber(uint16_t id, float umidade, uint32_t idadeS) {
+  JsonDocument d;
+  JsonObject s = d.to<JsonArray>().add<JsonObject>();
+  char nome[16];
+  snprintf(nome, sizeof(nome), "Sensor %u", id);
+  s["nome"] = nome;
+  if (!isnan(umidade)) s["umidade"] = umidade;
+  s["idade_s"] = idadeS;
+  soloNinhoReceber(d.as<JsonArrayConst>());
+}
+
 // Para a página: os sensores que o Ninho mandou (para escolher no setor) e a faixa de cada um
 void soloNinhoEstado(JsonArray saida) {
   for (const auto& s : sensores) {

@@ -32,6 +32,7 @@
 
 #include "pagina_gz.h"
 #include "pinos.h"
+#include "RadioLora.h"
 #include "sistema.h"
 
 #if __has_include("secrets.h")
@@ -763,6 +764,7 @@ static void tratarLerConfig() {
     configCarregar(doc);
     JsonArray programas = doc["programas"].to<JsonArray>();
     for (uint8_t i = 0; i < NUM_PROGRAMAS; i++) programaParaJson(agenda.programa(i), programas.add<JsonObject>());
+    comum::loraLerConfig(doc.as<JsonObject>());  // pinos do rádio LoRa (gravados à parte, base comum)
     serializeJson(doc, corpo);
   }
   responderJson(corpo);
@@ -777,6 +779,7 @@ static void tratarGravarConfig() {
   {
     Trava t;
     const char* invalido = validarConfig(doc.as<JsonVariantConst>());
+    if (invalido == nullptr) invalido = comum::loraAplicarConfig(doc.as<JsonVariantConst>());  // vale ao reiniciar
     if (invalido != nullptr) {
       erro = invalido;
     } else {
