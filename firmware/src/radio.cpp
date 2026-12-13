@@ -16,6 +16,7 @@
 
 #include "Mensagem.h"
 #include "RadioLora.h"
+#include "pinos.h"
 #include "sistema.h"
 
 namespace sabia {
@@ -140,17 +141,17 @@ void avisarRega() {
 }  // namespace
 
 void radioIniciar() {
-  // Pinos sugeridos para a placa do Sabiá Lite: o rádio divide o barramento do display
+  // Pinos de include/pinos.h (docs/hardware.md): o rádio divide o barramento do display
   // (SCK 12, MOSI 11) com CS próprio. Desligado até a placa ter o rádio (Ajustes > Rádio LoRa).
   comum::PinosLora p;
   p.ligado = false;
-  p.sck = 12;
-  p.mosi = 11;
-  p.miso = 13;
-  p.cs = 14;
-  p.dio1 = 3;
-  p.busy = 44;
-  p.reset = -1;
+  p.sck = PINO_LORA_SCK;
+  p.mosi = PINO_LORA_MOSI;
+  p.miso = PINO_LORA_MISO;
+  p.cs = PINO_LORA_CS;
+  p.dio1 = PINO_LORA_DIO1;
+  p.busy = PINO_LORA_BUSY;
+  p.reset = PINO_LORA_RESET;
   comum::loraIniciar(p);
 }
 
