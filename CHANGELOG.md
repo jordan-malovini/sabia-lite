@@ -2,6 +2,9 @@
 
 ## [0.1] - em desenvolvimento
 
+### Atualizado (13/12/2026)
+- Pasta `comum/` na versão 0.2.0 (gráficos do Clima). A página do Sabiá Lite não muda.
+
 ### Adicionado (12/12/2026)
 - `tools/drive`, `tools/painel`, `tools/painel-drive` e `docs/drive.md` copiados do Sabiá, com o nome SABIA-LITE
   (pasta `SABIA-LITE` no Drive). O firmware já envia ao Drive igual ao Sabiá; faltava o script que recebe.
