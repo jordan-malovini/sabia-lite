@@ -508,6 +508,7 @@ static void tratarEstado() {
     sistema["climaNinho"] = climaNinhoRecente();
     sistema["temEstacao"] = climaNinhoTemEstacao();  // sem Bem-te-vi a página esconde o clima
     soloNinhoEstado(sistema["solo"].to<JsonArray>());   // sensores de solo que o Ninho mandou
+    soloPedidosEstado(sistema["soloPedidos"].to<JsonArray>(), d);  // quando cada sensor deve medir
     if (const char* nome = sensoresNomeClima()) sistema["sensorClima"] = nome;
     else sistema["sensorClima"] = static_cast<const char*>(nullptr);
     sistema["ligadoHa"] = static_cast<uint32_t>(esp_timer_get_time() / 1000000LL);

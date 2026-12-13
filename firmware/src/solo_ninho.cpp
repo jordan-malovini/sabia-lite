@@ -78,3 +78,32 @@ void soloNinhoEstado(JsonArray saida) {
 }
 
 }  // namespace sabia
+
+namespace sabia {
+
+// Para o Ninho avisar cada João-de-Barro de quando medir: em quantos minutos começa o próximo setor
+// que usa cada sensor (pelo próximo programa da agenda). O Ninho manda o sensor acordar uns minutos antes.
+void soloPedidosEstado(JsonArray saida, const DadosTela& d) {
+  if (!d.temHora) return;
+  uint8_t prog = 0;
+  uint16_t minuto = 0;
+  uint32_t faltam = 0;
+  if (!agenda.proximoInicio(d.agora, prog, minuto, faltam)) return;
+  const Programa& p = agenda.programa(prog);
+  uint32_t depoisMin = 0;
+  for (uint8_t st = 0; st < NUM_SETORES; st++) {
+    if (!p.minutosSetor[st]) continue;
+    const char* nome = ajustes.soloSensor[st];
+    bool ja = false;
+    for (JsonVariantConst v : saida) if (strcmp(v["nome"] | "", nome) == 0) ja = true;
+    if (nome[0] && !ja) {
+      JsonObject o = saida.add<JsonObject>();
+      o["nome"] = nome;
+      o["setor"] = st + 1;
+      o["em_min"] = faltam + depoisMin;
+    }
+    depoisMin += static_cast<uint32_t>(p.minutosSetor[st]) * p.ajustePct / 100U;
+  }
+}
+
+}  // namespace sabia
