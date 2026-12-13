@@ -36,7 +36,7 @@ O que **não** tem, comparado ao Sabiá: BME280, VEML7700, pluviômetro e anemô
 | 43 | CS do rádio | Livre porque o serial vai pelo USB nativo |
 | 44 | DIO1 do rádio | Livre porque o serial vai pelo USB nativo |
 | 14 | BUSY do rádio | |
-| – | RESET do rádio | Sem pino livre: não ligar (o firmware reinicia o rádio por comando) |
+| – | RESET do rádio | Sem pino livre: fica solto (o rádio funciona sem ele; só não dá para reiniciá-lo pelo fio) |
 | 48 | LED RGB da própria placa | |
 
 Todos os pinos da placa ficam usados, menos os evitados abaixo. Os pinos do rádio são o padrão do firmware. Dá para trocar em **Ajustes › Rádio LoRa**.

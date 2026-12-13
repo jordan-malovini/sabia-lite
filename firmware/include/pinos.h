@@ -46,4 +46,4 @@ constexpr int8_t PINO_LORA_MISO = 13;
 constexpr int8_t PINO_LORA_CS = 43;
 constexpr int8_t PINO_LORA_DIO1 = 44;
 constexpr int8_t PINO_LORA_BUSY = 14;
-constexpr int8_t PINO_LORA_RESET = -1;  // sem pino livre: o firmware reinicia o rádio por comando
+constexpr int8_t PINO_LORA_RESET = -1;  // sem pino livre: fica solto (funciona sem ele)
