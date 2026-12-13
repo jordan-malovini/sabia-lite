@@ -2,6 +2,12 @@
 
 ## [0.1] - em desenvolvimento
 
+### Mudado (13/12/2026)
+- Página pronta para aparecer dentro do Ninho: endereços relativos ("./api/...", funcionam direto e pelo Ninho em
+  `/m/<n>/`) e `?embutido` no endereço mostra só os Ajustes, sem menu. O Ninho usa isso em Ajustes de cada módulo,
+  com a mesma tela daqui, em vez de um formulário próprio.
+- Os Ajustes são redesenhados quando a sessão muda na primeira resposta do controlador.
+
 ### Adicionado (13/12/2026)
 - Comando `climaNinho` no `/api/comando`: é por ele que o Ninho entrega o clima do Bem-te-vi (antes o clima só
   entrava pelo comando `ninho` do monitor serial). Clima vazio é recusado e não conta como estação.
