@@ -485,7 +485,9 @@ const demo = {
     const prox = proximoInicio(this.config, agora, null, this.pausaAte);
     return {
       versao: "0.4-demo", hora: agora.toISOString(),
-      sistema: { wifi: true, ip: "192.168.0.50", modoAp: false, cartaoSd: { ok: true, usoPct: 12 },
+      // Para ver a demonstração sem Bem-te-vi, ponha ?sem-estacao no fim do endereço.
+      sistema: { temEstacao: !location.search.includes("sem-estacao"), climaNinho: !location.search.includes("sem-estacao"),
+        wifi: true, ip: "192.168.0.50", modoAp: false, cartaoSd: { ok: true, usoPct: 12 },
         drive: { ativo: this.config.registro.drive, ultimoEnvio: "ontem, 23:00" }, rtc: true, ligadoHa: Math.round((Date.now() - this.t0) / 1000) + 86400 * 3 },
       sessao: { logado: this.logado },
       atual: a ? { setor: a.setor, fase: a.fase, restanteS: a.restanteS, duracaoS: a.duracaoS, bomba: a.fase === "regando", origem: a.origem } : null,
@@ -778,7 +780,18 @@ function desenharDestaque() {
     ${filaHtml}`;
 }
 
+// Sem Bem-te-vi (nenhum clima do Ninho nas últimas 24 h) a página esconde os
+// números do clima e a guia Clima: só a irrigação fica à vista.
+const temEstacao = () => !!estadoApp.estado?.sistema?.temEstacao;
+function mostrarClima() {
+  const tem = temEstacao();
+  $$('[data-pagina="clima"]').forEach(a => a.classList.toggle("oculto", !tem));
+  $("#numeros").classList.toggle("oculto", !tem);
+  if (!tem && estadoApp.pagina === "clima") location.hash = "painel";
+}
+
 function desenharNumeros() {
+  if (!temEstacao()) { $("#numeros").innerHTML = ""; return; }
   const c = estadoApp.estado.clima;
   const card = (rot, val, un, extra = "") => `<div class="cartao numero"><p class="suave pequeno">${rot}</p>
     <p class="valor">${val} <span>${un}</span></p>${extra}</div>`;
@@ -1401,6 +1414,7 @@ async function atualizar() {
     if (api.modoDemo) demo.tick();
     const e = await api.estado();
     estadoApp.estado = e; estadoApp.logado = !!e.sessao?.logado; estadoApp.ultimaAtualizacao = Date.now();
+    mostrarClima();
     if (estadoApp.pagina === "painel") desenharPainel();
   } catch { /* mantém os últimos dados; o topo mostra que estão velhos */ }
   desenharTopo();

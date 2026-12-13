@@ -60,6 +60,11 @@ uint32_t climaNinhoPulsosChuva() { return pulsos; }
 
 bool climaNinhoRecente() { return recente(); }
 
+// Para a página: há estação (Bem-te-vi) se chegou clima nas últimas 24 h. A folga
+// evita que os cartões sumam e voltem quando o Ninho fica alguns minutos sem falar.
+// Depois de religar, só aparece com a primeira notícia.
+bool climaNinhoTemEstacao() { return recebidoMs != 0 && millis() - recebidoMs < 24UL * 3600UL * 1000UL; }
+
 // ---- mesmas funções da estação do Sabiá ----
 
 void sensoresVarrerI2c() {

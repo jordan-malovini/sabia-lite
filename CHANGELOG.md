@@ -2,6 +2,11 @@
 
 ## [0.1] - em desenvolvimento
 
+### Mudado (13/12/2026)
+- Sem Bem-te-vi a página fica só com a irrigação: os números do clima (chuva, temperatura, chuva no mês, evaporação
+  e vento) e a guia Clima só aparecem quando chegou clima do Ninho nas últimas 24 h (`sistema.temEstacao` no
+  `/api/estado`). Na demonstração, `?sem-estacao` no fim do endereço mostra como fica sem a estação.
+
 ### Atualizado (13/12/2026)
 - Base comum 0.3.0: o gráfico comum ganhou pontos soltos (um por leitura), troca de forma na Semana e no Mês,
   séries só na dica e cartões que somem; a guia Clima ganhou o gráfico de raios (só aparece com detector).
