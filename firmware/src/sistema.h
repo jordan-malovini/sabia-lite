@@ -1,9 +1,10 @@
 // SABIÁ - o que o programa principal compartilha com o servidor web.
 //
-// O servidor web roda numa tarefa própria, para que um cliente lento na rede
-// nunca atrase a sequência de válvulas e bomba. Por isso, tudo o que está
-// aqui só pode ser usado com a trava fechada (classe Trava): o loop principal
-// fecha a trava a cada volta e a tarefa web fecha enquanto lê ou altera algo.
+// O servidor web roda numa tarefa própria, e a conversa com a internet (Drive,
+// e-mail, clima e hora) em outra, para que a rede nunca atrase as válvulas nem
+// a internet lenta atrase a página. Por isso, tudo o que está aqui só pode ser
+// usado com a trava fechada (classe Trava): o loop principal fecha a trava a
+// cada volta e as outras tarefas fecham enquanto leem ou alteram algo.
 #pragma once
 
 #include <ArduinoJson.h>
@@ -24,6 +25,22 @@ extern Agenda agenda;
 extern Retomada retomada;
 extern Preferences memoria;
 extern Ajustes ajustes;  // a configuração em uso
+
+// Caixa-preta: fica na memória RTC, que sobrevive a um reinício por erro (não a falta de
+// energia). Guarda em que parte do programa cada tarefa estava e quanta memória havia,
+// para o reinício dizer onde travou.
+enum Etapa : uint8_t {
+  ETAPA_NENHUMA = 0, ETAPA_TRAVA, ETAPA_COMANDOS, ETAPA_RETOMADA, ETAPA_CONTROLADOR, ETAPA_SENSORES,
+  ETAPA_REGISTRO, ETAPA_TELA, ETAPA_PONTO,
+  ETAPA_WEB_PAGINA, ETAPA_WEB_REDE, ETAPA_WEB_HORA, ETAPA_WEB_DRIVE, ETAPA_WEB_PREVISAO,
+};
+struct CaixaPreta {
+  uint32_t magico;
+  uint8_t etapaLoop, etapaWeb, etapaNuvem;
+  uint32_t memoriaLivre, memoriaMinima;  // bytes
+  uint32_t pilhaLoop, pilhaWeb, pilhaNuvem;  // menor folga da pilha, em bytes
+};
+extern CaixaPreta caixaPreta;
 
 void travar();
 void destravar();
@@ -57,9 +74,9 @@ bool climaNinhoRecente();                // chegou clima do Ninho nos últimos 1
 bool climaNinhoTemEstacao();             // chegou clima nas últimas 24 h: há Bem-te-vi (a página mostra o clima)
 // Solo dos João-de-Barro, pelo Ninho (solo_ninho.cpp)
 const char* soloNinhoReceber(JsonArrayConst lista);  // nullptr = aceitou
-bool soloDoSetor(uint8_t setor, float& umidade, uint32_t& idadeS, LimitesSolo& lim);  // false = setor sem sensor ou sem notícia
+bool soloDoSetor(uint8_t setor, float& umidade, uint32_t& idadeS, LimitesSolo& lim, FaixaSolo& doSensor);  // false = setor sem sensor ou sem notícia
 void soloNinhoEstado(JsonArray saida);
-void soloRadioReceber(uint16_t id, float umidade, uint32_t idadeS);  // João-de-Barro ouvido pelo LoRa
+void soloRadioReceber(uint16_t id, float umidade, uint32_t idadeS, uint8_t estado);  // João-de-Barro ouvido pelo LoRa
 // Rádio LoRa (radio.cpp, base comum ComumRadio)
 void radioIniciar();             // antes do display: os dois dividem o barramento SPI
 void radioTick(uint32_t agoraMs);
@@ -75,7 +92,7 @@ bool sensoresTemLuz();                   // sempre false: o Sabiá Lite não med
 void registroIniciar();
 void registroTick(const DadosTela& dados, uint32_t pulsosChuva);
 void registroLeitura(const Leitura& leitura);
-void registrarRega(uint8_t setor, uint32_t segundos);
+void registrarRega(uint8_t setor, uint32_t segundos, bool interrompida = false);  // interrompida: parte regada antes de uma queda de energia
 void registrarEvento(const char* texto);
 const RegistroDia& registroHoje();
 float registroChuvaHojeMm();
@@ -96,13 +113,22 @@ void balancoChuvaNaHora(uint32_t horaAbsoluta, float mm);  // chuva antiga, ao r
 void balancoRega(uint8_t setor, uint32_t segundos);
 float balancoFecharDia(const RegistroDia& dia);    // devolve a ET0 do dia (NAN sem dados)
 void balancoDiasPerdidos();
-float balancoEt0Hoje();                            // estimativa com a máxima e a mínima até agora
+float balancoEt0Hoje();                            // a da internet, ou a estimativa com a máxima e a mínima até agora
+const char* balancoEt0Fonte();                     // "internet", "sensor" ou nullptr sem dado
+void balancoEt0Internet(const Et0Internet& novas);  // o que chegou do Open-Meteo
 bool balancoConfiavel();
 uint8_t balancoSaldoPct(uint8_t setor);
 float balancoChuva24hMm();
 bool balancoAdiando();                             // choveu o bastante para adiar as regas automáticas
 
-// Envio ao Google Drive (drive.cpp). driveTick roda na tarefa web.
+// Envio ao Google Drive e e-mail de alerta (drive.cpp). driveTick e alertasTick
+// rodam na tarefa da nuvem; driveAlerta é chamada com a trava fechada.
+void driveAlerta(const char* texto);      // põe na fila do e-mail, com a data e a hora
+void alertasTick();
+void alertasAtualizarJa();                // depois de mudar os ajustes
+const char* alertasTestar();              // nullptr se o pedido foi aceito
+int alertasUltimoSinalMin();              // -1 se nenhum sinal chegou ao script
+const char* alertasErro();                // "" se o último envio deu certo
 void driveTick();
 const char* drivePedirEnvio();  // "Enviar agora": nullptr se o pedido foi aceito
 uint32_t driveUltimoDiaEnviado();
@@ -110,7 +136,7 @@ const char* driveUltimoErro();
 bool driveEnvioRecente(uint32_t agoraMs);  // um envio começou há menos de 1 min e não falhou
 bool driveFalhou();                        // o último envio não deu certo
 
-// Previsão do tempo pelo Open-Meteo (previsao.cpp). previsaoTick roda na tarefa web.
+// Previsão do tempo pelo Open-Meteo (previsao.cpp). previsaoTick roda na tarefa da nuvem.
 void previsaoTick();
 void previsaoAtualizarJa();                    // depois de mudar os ajustes
 float previsaoVentoMs(bool rajada);            // vento de agora pela previsão; NAN sem dado recente
@@ -124,6 +150,16 @@ const char* previsaoErro();                    // "" se a última consulta deu c
 void anemometroTick(uint32_t agoraMs);
 float anemometroMediaMs();                     // vento médio do Ninho; NAN sem dado recente
 float anemometroRajadaMs();                    // rajada do Ninho; NAN sem dado recente
+
+// Firmware novo em teste (firmware.cpp): só é confirmado depois de um tempo funcionando.
+constexpr uint32_t FIRMWARE_TESTE_MS = 5UL * 60UL * 1000UL;
+bool firmwareEmTeste();     // ainda pode voltar para o anterior
+bool firmwareConfirmar();   // true se confirmou agora
+bool firmwareVoltou();      // o bootloader já voltou para o anterior alguma vez desde a última atualização
+
+// Aviso do pluviômetro (main.cpp): pausa por chuva sem nada marcado.
+bool avisoPluviometroAtivo();
+void avisoPluviometroDispensar();
 
 // Espera pelo vento na aspersão (main.cpp).
 FaseVento ventoFase();

@@ -51,8 +51,21 @@ static void semLeitura() {
   TEST_ASSERT_FALSE(valeu);
 }
 
+static void faixaDoSensorValeSemLimites() {
+  FaixaSolo f;
+  // O sensor diz encharcado (pelos limites dele), mesmo com 60 % sendo "ideal" nos daqui
+  TEST_ASSERT_EQUAL_UINT32(0, regaPeloSolo(60, 600, L, 1800, 3600, &f, nullptr, FaixaSolo::Encharcado));
+  bool valeu = true;  // sem leitura, a faixa do sensor não vale
+  regaPeloSolo(NAN, 0, L, 1800, 3600, nullptr, &valeu, FaixaSolo::Encharcado);
+  TEST_ASSERT_FALSE(valeu);
+  TEST_ASSERT_TRUE(FaixaSolo::Atencao == faixaDoNome("atencao"));
+  TEST_ASSERT_TRUE(FaixaSolo::Sem == faixaDoNome(""));
+  TEST_ASSERT_TRUE(FaixaSolo::Sem == faixaDoNome(nullptr));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(faixaDoSensorValeSemLimites);
   RUN_TEST(faixas);
   RUN_TEST(encharcadoPula);
   RUN_TEST(idealEAtencaoRegamOProgramado);

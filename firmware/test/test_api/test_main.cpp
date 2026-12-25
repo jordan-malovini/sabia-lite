@@ -331,6 +331,74 @@ void test_mesclar_completa_config_antiga() {
   TEST_ASSERT_EQUAL(1, padrao["setores"].size());                   // listas são trocadas inteiras
   TEST_ASSERT_EQUAL(1, padrao["extra"].as<int>());
   TEST_ASSERT_TRUE(padrao["retomada"]["ativa"].as<bool>());
+  TEST_ASSERT_TRUE(padrao["retomada"]["recuperar"].as<bool>());  // ajuste novo: vem do padrão
+  TEST_ASSERT_EQUAL(180, padrao["retomada"]["recuperarMin"].as<int>());
+}
+
+void test_rega_atrasada_no_estado() {
+  SaidasMudas saidas;
+  Controlador c(saidas);
+  c.iniciar();
+  Agenda agenda(c);
+  Programa& p = agenda.programa(0);
+  p.ativo = true;
+  p.inicios[0] = 5 * 60 + 50;
+  p.minutosSetor[0] = 10;
+  Momento volta;
+  volta.ano = 2026; volta.mes = 12; volta.dia = 22; volta.hora = 7; volta.minuto = 30;
+
+  JsonDocument doc;
+  regaParaJson(doc.to<JsonObject>(), c, agenda, true, volta);
+  TEST_ASSERT_TRUE(doc["recuperacao"].isNull());
+  agenda.anotarPerdidos(minutoAbsoluto(volta) - 120, volta, 180, 10);
+  regaParaJson(doc.to<JsonObject>(), c, agenda, true, volta);
+  TEST_ASSERT_EQUAL_STRING("05:50", doc["recuperacao"]["hora"].as<const char*>());
+  TEST_ASSERT_EQUAL(10, doc["recuperacao"]["faltaMin"].as<int>());
+}
+
+void test_evaporacao_e_alertas_nos_ajustes() {
+  JsonDocument doc;
+  configCompleta(doc);
+  Ajustes a;
+  lerAjustes(doc.as<JsonVariantConst>(), a);
+  TEST_ASSERT_TRUE(a.et0Internet);
+  TEST_ASSERT_FALSE(a.alertas);
+  doc["estacao"]["et0"] = "sensor";
+  TEST_ASSERT_NULL(validarConfig(doc.as<JsonVariantConst>()));
+  lerAjustes(doc.as<JsonVariantConst>(), a);
+  TEST_ASSERT_FALSE(a.et0Internet);
+  doc["estacao"]["et0"] = "satelite";
+  TEST_ASSERT_NOT_NULL(validarConfig(doc.as<JsonVariantConst>()));
+  doc["estacao"].remove("et0");  // página ou cópia antiga: vale o padrão
+  TEST_ASSERT_NULL(validarConfig(doc.as<JsonVariantConst>()));
+  doc["registro"]["alertas"] = true;  // sem o endereço do script, não
+  TEST_ASSERT_NOT_NULL(validarConfig(doc.as<JsonVariantConst>()));
+  lerAjustes(doc.as<JsonVariantConst>(), a);
+  TEST_ASSERT_FALSE(a.alertas);
+  doc["registro"]["driveUrl"] = "https://script.google.com/macros/s/x/exec";
+  TEST_ASSERT_NULL(validarConfig(doc.as<JsonVariantConst>()));
+  lerAjustes(doc.as<JsonVariantConst>(), a);
+  TEST_ASSERT_TRUE(a.alertas);
+  TEST_ASSERT_FALSE(a.drive);  // os alertas não dependem do envio diário
+}
+
+void test_evaporacao_do_open_meteo() {
+  JsonDocument doc;
+  deserializeJson(doc,
+                  "{\"timezone\":\"America/Sao_Paulo\",\"daily_units\":{\"time\":\"iso8601\",\"et0_fao_evapotranspiration\":\"mm\"},"
+                  "\"daily\":{\"time\":[\"2026-12-23\",\"2026-12-24\"],\"et0_fao_evapotranspiration\":[5.12,4.87]}}");
+  Et0Internet e;
+  TEST_ASSERT_EQUAL(2, lerEt0OpenMeteo(doc.as<JsonVariantConst>(), e));
+  uint32_t dia = 0;
+  TEST_ASSERT_TRUE(diasDeData("2026-12-24", dia));
+  TEST_ASSERT_EQUAL_FLOAT(4.87f, e.obter(dia));
+  TEST_ASSERT_EQUAL_FLOAT(5.12f, e.obter(dia - 1));
+  // resposta sem valor, com erro ou de outro formato: nada entra
+  deserializeJson(doc, "{\"daily\":{\"time\":[\"2026-12-25\"],\"et0_fao_evapotranspiration\":[null]}}");
+  Et0Internet vazio;
+  TEST_ASSERT_EQUAL(0, lerEt0OpenMeteo(doc.as<JsonVariantConst>(), vazio));
+  deserializeJson(doc, "{\"error\":true,\"reason\":\"x\"}");
+  TEST_ASSERT_EQUAL(0, lerEt0OpenMeteo(doc.as<JsonVariantConst>(), vazio));
 }
 
 void test_estado_da_rega() {
@@ -520,6 +588,91 @@ void test_historico_de_varios_dias() {
   TEST_ASSERT_TRUE(doc["et0Mm"][29].isNull());
 }
 
+void test_pausa_maxima_nos_ajustes() {
+  JsonDocument doc;
+  configCompleta(doc);
+  Ajustes a;
+  lerAjustes(doc.as<JsonVariantConst>(), a);
+  TEST_ASSERT_EQUAL_UINT32(3600, a.controlador.pausaMaximaS);
+  doc["bomba"]["pausaMaxMin"] = 15;
+  TEST_ASSERT_NULL(validarConfig(doc.as<JsonVariantConst>()));
+  lerAjustes(doc.as<JsonVariantConst>(), a);
+  TEST_ASSERT_EQUAL_UINT32(900, a.controlador.pausaMaximaS);
+  doc["bomba"]["pausaMaxMin"] = 0;
+  TEST_ASSERT_NOT_NULL(validarConfig(doc.as<JsonVariantConst>()));
+  doc["bomba"].remove("pausaMaxMin");  // ajustes importados de antes
+  TEST_ASSERT_NULL(validarConfig(doc.as<JsonVariantConst>()));
+}
+
+void test_endereco_do_drive_so_para_quem_entrou() {
+  JsonDocument gravado;
+  configCompleta(gravado);
+  gravado["registro"]["drive"] = true;
+  gravado["registro"]["driveUrl"] = "https://script.google.com/macros/s/abc/exec";
+
+  JsonDocument visto;
+  visto.set(gravado);
+  ocultarSegredos(visto);
+  TEST_ASSERT_EQUAL_STRING("", visto["registro"]["driveUrl"].as<const char*>());
+  TEST_ASSERT_TRUE(visto["registro"]["driveUrlOculto"].as<bool>());
+
+  restaurarSegredos(visto, gravado.as<JsonVariantConst>());  // salvo sem ver o endereço: mantém
+  TEST_ASSERT_EQUAL_STRING("https://script.google.com/macros/s/abc/exec", visto["registro"]["driveUrl"].as<const char*>());
+  TEST_ASSERT_TRUE(visto["registro"]["driveUrlOculto"].isNull());
+  TEST_ASSERT_NULL(validarConfig(visto.as<JsonVariantConst>()));
+
+  JsonDocument apagado;
+  apagado.set(gravado);
+  apagado["registro"]["driveUrl"] = "";  // quem vê o endereço pode apagar
+  restaurarSegredos(apagado, gravado.as<JsonVariantConst>());
+  TEST_ASSERT_EQUAL_STRING("", apagado["registro"]["driveUrl"].as<const char*>());
+
+  JsonDocument semDrive;
+  configCompleta(semDrive);
+  ocultarSegredos(semDrive);
+  TEST_ASSERT_TRUE(semDrive["registro"]["driveUrlOculto"].isNull());
+}
+
+void test_local_e_wifi_so_para_quem_entrou() {
+  JsonDocument gravado;
+  configCompleta(gravado);
+  gravado["rede"]["wifiNome"] = "Casa";
+  gravado["estacao"]["latitude"] = -14.79;
+  gravado["estacao"]["longitude"] = -40.27;
+
+  JsonDocument visto;
+  visto.set(gravado);
+  ocultarSegredos(visto);
+  TEST_ASSERT_EQUAL_STRING("", visto["rede"]["wifiNome"].as<const char*>());
+  TEST_ASSERT_TRUE(visto["estacao"]["latitude"].isNull());
+  TEST_ASSERT_TRUE(visto["estacao"]["longitude"].isNull());
+
+  restaurarSegredos(visto, gravado.as<JsonVariantConst>());  // salvo sem ver: mantém
+  TEST_ASSERT_EQUAL_STRING("Casa", visto["rede"]["wifiNome"].as<const char*>());
+  TEST_ASSERT_FLOAT_WITHIN(0.001, -14.79, visto["estacao"]["latitude"].as<float>());
+  TEST_ASSERT_FLOAT_WITHIN(0.001, -40.27, visto["estacao"]["longitude"].as<float>());
+  TEST_ASSERT_TRUE(visto["estacao"]["localOculto"].isNull());
+  TEST_ASSERT_TRUE(visto["rede"]["wifiNomeOculto"].isNull());
+  TEST_ASSERT_NULL(validarConfig(visto.as<JsonVariantConst>()));
+}
+
+void test_pausa_no_estado() {
+  SaidasMudas saidas;
+  Controlador c(saidas);
+  c.iniciar();
+  Agenda agenda(c);
+  Momento agora;
+  c.pedir(1, 600);
+  uint32_t ms = 0;
+  for (; ms < 5000; ms += 100) c.tick(ms);
+  c.pausar();
+  for (; ms < 65000; ms += 100) c.tick(ms);
+  JsonDocument doc;
+  regaParaJson(doc.to<JsonObject>(), c, agenda, false, agora);
+  TEST_ASSERT_EQUAL_STRING("pausado", doc["atual"]["fase"].as<const char*>());
+  TEST_ASSERT_TRUE(doc["atual"]["paraEmS"].as<int>() > 3500 && doc["atual"]["paraEmS"].as<int>() <= 3540);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_hora_de_texto);
@@ -530,10 +683,17 @@ int main() {
   RUN_TEST(test_fuso);
   RUN_TEST(test_config_padrao_e_valida);
   RUN_TEST(test_config_invalida_diz_o_motivo);
+  RUN_TEST(test_pausa_maxima_nos_ajustes);
+  RUN_TEST(test_endereco_do_drive_so_para_quem_entrou);
+  RUN_TEST(test_local_e_wifi_so_para_quem_entrou);
+  RUN_TEST(test_pausa_no_estado);
   RUN_TEST(test_ler_ajustes);
   RUN_TEST(test_ler_vento_e_previsao);
   RUN_TEST(test_mesclar_completa_config_antiga);
   RUN_TEST(test_estado_da_rega);
+  RUN_TEST(test_rega_atrasada_no_estado);
+  RUN_TEST(test_evaporacao_e_alertas_nos_ajustes);
+  RUN_TEST(test_evaporacao_do_open_meteo);
   RUN_TEST(test_fila_inclui_o_setor_que_esta_entrando);
   RUN_TEST(test_historico_de_hoje);
   RUN_TEST(test_historico_de_hoje_em_10_min);

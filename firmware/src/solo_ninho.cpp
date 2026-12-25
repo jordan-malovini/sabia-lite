@@ -1,10 +1,12 @@
 // SABIÁ LITE - a umidade do solo dos João-de-Barro, repassada pelo Ninho (junto com o clima, a cada 5 min).
 //
 // O Ninho manda {acao:"soloNinho", sensores:[{nome, umidade, idade_s, encharcado, atencao, critico}]}.
+// Sensor ouvido pelo rádio (direto ou pelo Ninho) não manda os limites: vem a faixa em "estado".
 // Cada setor pode escolher UM desses sensores (Ajustes > Setores > Sensor de solo); a regra está em
 // lib/Irrigacao/src/Solo.h e é aplicada pela agenda em balanco.cpp.
 
 #include <Arduino.h>
+#include <esp_timer.h>
 #include <math.h>
 #include <string.h>
 
@@ -18,8 +20,9 @@ struct Sensor {
   char nome[32] = "";
   float umidade = NAN;
   uint32_t idadeS = 0;      // idade da leitura quando chegou
-  uint32_t recebidoMs = 0;  // quando chegou
+  uint32_t recebidoS = 0;   // quando chegou (segundos desde que a placa ligou)
   LimitesSolo lim;
+  FaixaSolo doSensor = FaixaSolo::Sem;  // sem limites: a faixa que o próprio sensor calculou
 };
 Sensor sensores[MAX_SENSORES];
 
@@ -27,7 +30,9 @@ Sensor* achar(const char* nome) {
   for (auto& s : sensores) if (s.nome[0] && strcmp(s.nome, nome) == 0) return &s;
   return nullptr;
 }
-uint32_t idadeAgora(const Sensor& s) { return s.idadeS + (millis() - s.recebidoMs) / 1000UL; }
+// Relógio de 64 bits: com millis(), depois de 49 dias sem notícia a leitura voltaria a parecer nova.
+uint32_t segundosLigado() { return static_cast<uint32_t>(esp_timer_get_time() / 1000000); }
+uint32_t idadeAgora(const Sensor& s) { return s.idadeS + (segundosLigado() - s.recebidoS); }
 }  // namespace
 
 const char* soloNinhoReceber(JsonArrayConst lista) {
@@ -46,26 +51,28 @@ const char* soloNinhoReceber(JsonArrayConst lista) {
     }
     s->umidade = v["umidade"].is<float>() || v["umidade"].is<int>() ? v["umidade"].as<float>() : NAN;
     s->idadeS = v["idade_s"] | 0UL;
-    s->recebidoMs = millis();
+    s->recebidoS = segundosLigado();
     s->lim.encharcado = v["encharcado"] | 85.0f;
     s->lim.atencao = v["atencao"] | 45.0f;
     s->lim.critico = v["critico"] | 30.0f;
+    s->doSensor = v["encharcado"].isNull() ? faixaDoNome(v["estado"] | "") : FaixaSolo::Sem;
   }
   return nullptr;
 }
 
-bool soloDoSetor(uint8_t setor, float& umidade, uint32_t& idadeS, LimitesSolo& lim) {
+bool soloDoSetor(uint8_t setor, float& umidade, uint32_t& idadeS, LimitesSolo& lim, FaixaSolo& doSensor) {
   if (setor < 1 || setor > NUM_SETORES || !ajustes.soloSensor[setor - 1][0]) return false;
   const Sensor* s = achar(ajustes.soloSensor[setor - 1]);
   if (!s) return false;
   umidade = s->umidade;
   idadeS = idadeAgora(*s);
   lim = s->lim;
+  doSensor = s->doSensor;
   return true;
 }
 
 // Um João-de-Barro ouvido direto pelo rádio LoRa (radio.cpp): entra como "Sensor <id>"
-void soloRadioReceber(uint16_t id, float umidade, uint32_t idadeS) {
+void soloRadioReceber(uint16_t id, float umidade, uint32_t idadeS, uint8_t estado) {
   JsonDocument d;
   JsonObject s = d.to<JsonArray>().add<JsonObject>();
   char nome[16];
@@ -73,6 +80,7 @@ void soloRadioReceber(uint16_t id, float umidade, uint32_t idadeS) {
   s["nome"] = nome;
   if (!isnan(umidade)) s["umidade"] = umidade;
   s["idade_s"] = idadeS;
+  if (estado < 4) s["estado"] = nomeDaFaixa(static_cast<FaixaSolo>(estado + 1));  // 0 encharcado ... 3 crítico
   soloNinhoReceber(d.as<JsonArrayConst>());
 }
 
@@ -85,7 +93,8 @@ void soloNinhoEstado(JsonArray saida) {
     if (!isnan(s.umidade)) o["umidade"] = s.umidade;
     o["idade_min"] = idadeAgora(s) / 60UL;
     const uint32_t idade = idadeAgora(s);
-    o["faixa"] = idade > SOLO_VALIDADE_S ? "velha" : nomeDaFaixa(faixaDoSolo(s.umidade, s.lim));
+    const FaixaSolo faixa = s.doSensor != FaixaSolo::Sem && !isnan(s.umidade) ? s.doSensor : faixaDoSolo(s.umidade, s.lim);
+    o["faixa"] = idade > SOLO_VALIDADE_S ? "velha" : nomeDaFaixa(faixa);
   }
 }
 

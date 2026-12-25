@@ -91,12 +91,12 @@ void aoReceber(const uint8_t* m, size_t n) {
     case comum::TipoMensagem::Clima: {
       const comum::DadosClima k = comum::lerClima(m);
       Leitura l;
-      l.tempC = k.temperatura_x10 / 10.0f;
+      l.tempC = k.temperatura_x10 == comum::SEM_TEMPERATURA ? NAN : k.temperatura_x10 / 10.0f;
       l.umidadePct = k.umidade_x10 == comum::SEM_VALOR ? NAN : k.umidade_x10 / 10.0f;
       l.pressaoHpa = k.pressao_x10 == comum::SEM_VALOR ? NAN : k.pressao_x10 / 10.0f;
       l.ventoMs = ventoMs;
       l.rajadaMs = rajadaMs;
-      climaNinhoReceber(l, k.chuva_x10 / 10.0f);
+      climaNinhoReceber(l, k.chuva_x10 == comum::SEM_VALOR ? NAN : k.chuva_x10 / 10.0f);
       break;
     }
     case comum::TipoMensagem::Vento: {
@@ -107,7 +107,8 @@ void aoReceber(const uint8_t* m, size_t n) {
     }
     case comum::TipoMensagem::Solo: {
       const comum::DadosSolo s = comum::lerSolo(m);
-      soloRadioReceber(c.id, s.umidade1_x10 == comum::SEM_VALOR ? NAN : s.umidade1_x10 / 10.0f, c.idade_s);
+      const bool defeito = s.umidade1_x10 == comum::SEM_VALOR || (s.avisos & 4);  // fio solto: não vale
+      soloRadioReceber(c.id, defeito ? NAN : s.umidade1_x10 / 10.0f, c.idade_s, s.estado);
       break;
     }
     case comum::TipoMensagem::Ordem: {

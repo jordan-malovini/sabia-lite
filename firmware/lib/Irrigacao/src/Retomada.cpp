@@ -5,12 +5,17 @@ namespace sabia {
 PontoSalvo capturarPonto(const Controlador& c, uint32_t minutoAbs) {
   PontoSalvo p;
   p.minutoAbs = minutoAbs;
-  auto incluir = [&p](uint8_t setor, uint32_t duracaoS) {
-    if (setor != 0 && duracaoS > 0 && p.n < MAX_ITENS_PONTO) p.itens[p.n++] = {setor, duracaoS};
+  p.pausada = c.pausado();
+  if (c.estado() == Estado::Regando || c.estado() == Estado::AbrindoValvula || p.pausada) p.regadoS = c.regadoS();
+  // `automatico`: só o que ainda não começou e veio da agenda (ao voltar, ainda espera o
+  // vento e passa pela conferência do solo). O setor que já regava segue como está.
+  auto incluir = [&p](uint8_t setor, uint32_t duracaoS, bool automatico = false) {
+    if (setor != 0 && duracaoS > 0 && p.n < MAX_ITENS_PONTO) p.itens[p.n++] = {setor, duracaoS, automatico};
   };
   switch (c.estado()) {
     case Estado::AbrindoValvula:
     case Estado::Regando:
+    case Estado::Pausado:
       incluir(c.setorAtivo(), c.restanteS());
       break;
     case Estado::Trocando: {
@@ -24,13 +29,13 @@ PontoSalvo capturarPonto(const Controlador& c, uint32_t minutoAbs) {
   }
   for (size_t i = 0; i < c.tamanhoFila(); i++) {
     Pedido item = c.itemFila(i);
-    incluir(item.setor, item.duracaoS);
+    incluir(item.setor, item.duracaoS, item.automatico);
   }
   return p;
 }
 
 bool pontosIguais(const PontoSalvo& a, const PontoSalvo& b) {
-  if (a.n != b.n) return false;
+  if (a.n != b.n || a.pausada != b.pausada) return false;
   for (uint8_t i = 0; i < a.n; i++) {
     if (a.itens[i].setor != b.itens[i].setor || a.itens[i].duracaoS != b.itens[i].duracaoS) return false;
   }
@@ -42,6 +47,7 @@ void Retomada::iniciar(const PontoSalvo& ponto, uint32_t minutoAgora, uint32_t a
   estado_ = EstadoRetomada::Inativa;
   pular_ = false;
   minutosFora_ = 0;
+  foraConhecido_ = false;
   if (!config_.ativa || ponto.versao != VERSAO_PONTO || ponto.n == 0 || ponto.n > MAX_ITENS_PONTO) {
     ponto_.n = 0;
     return;
@@ -53,10 +59,12 @@ void Retomada::iniciar(const PontoSalvo& ponto, uint32_t minutoAgora, uint32_t a
       return;
     }
     minutosFora_ = minutoAgora - ponto.minutoAbs;
-    if (minutosFora_ > config_.limiteMin) {
-      estado_ = EstadoRetomada::Descartada;
-      return;
-    }
+    foraConhecido_ = true;
+  }
+  // Pausada quando a energia caiu: quem pausou queria tudo parado, então não volta a regar sozinha.
+  if (ponto.pausada || (foraConhecido_ && minutosFora_ > config_.limiteMin)) {
+    estado_ = EstadoRetomada::Descartada;
+    return;
   }
   estado_ = EstadoRetomada::Aguardando;
   inicioMs_ = agoraMs;
@@ -71,7 +79,7 @@ uint32_t Retomada::faltamS(uint32_t agoraMs) const {
 bool Retomada::tick(Controlador& controlador, uint32_t agoraMs) {
   if (estado_ != EstadoRetomada::Aguardando) return false;
   if (!pular_ && (agoraMs - inicioMs_) / 1000UL < config_.esperaS) return false;
-  for (uint8_t i = 0; i < ponto_.n; i++) controlador.pedir(ponto_.itens[i].setor, ponto_.itens[i].duracaoS);
+  for (uint8_t i = 0; i < ponto_.n; i++) controlador.pedir(ponto_.itens[i].setor, ponto_.itens[i].duracaoS, ponto_.itens[i].automatico);
   estado_ = EstadoRetomada::Retomada;
   return true;
 }

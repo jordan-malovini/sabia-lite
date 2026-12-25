@@ -19,7 +19,7 @@
 
 namespace sabia {
 
-constexpr uint8_t VERSAO_PONTO = 1;
+constexpr uint8_t VERSAO_PONTO = 3;
 constexpr uint8_t MAX_ITENS_PONTO = 1 + CAPACIDADE_FILA;
 
 struct PontoSalvo {
@@ -27,6 +27,8 @@ struct PontoSalvo {
   uint8_t n = 0;                       // 0 = nada a retomar
   Pedido itens[MAX_ITENS_PONTO] = {};  // o primeiro é o setor que estava regando
   uint32_t minutoAbs = 0;              // hora da gravação (0 = sem relógio)
+  uint32_t regadoS = 0;                // quanto do primeiro setor já regou nesta rodada (nunca foi registrado)
+  bool pausada = false;                // a rega estava pausada: não volta sozinha
 };
 
 // Tira um ponto salvo do estado atual do controlador.
@@ -37,13 +39,15 @@ struct ConfigRetomada {
   bool ativa = true;
   uint32_t esperaS = 600;       // tempo com tudo desligado antes de retomar
   uint32_t limiteMin = 120;     // energia fora por mais que isso: não retoma
+  bool recuperar = true;        // faz a rega cujo horário passou com a energia fora
+  uint32_t recuperarMin = 180;  // só se a energia voltar até isso depois do horário
 };
 
 enum class EstadoRetomada : uint8_t {
   Inativa,      // nada a retomar
   Aguardando,   // esperando a energia estabilizar
   Retomada,     // devolveu a rega ao controlador
-  Descartada,   // energia ficou fora por tempo demais
+  Descartada,   // energia ficou fora por tempo demais, ou a rega estava pausada
   Cancelada,    // cancelada na tela ou no serial
 };
 
@@ -69,6 +73,9 @@ class Retomada {
   uint8_t primeiroSetor() const { return ponto_.n > 0 ? ponto_.itens[0].setor : 0; }
   uint8_t totalSetores() const { return ponto_.n; }
   uint32_t minutosSemEnergia() const { return minutosFora_; }
+  bool tempoForaConhecido() const { return foraConhecido_; }  // false sem relógio dos dois lados
+  bool estavaPausada() const { return ponto_.n > 0 && ponto_.pausada; }
+  uint32_t restanteS() const { return ponto_.n > 0 ? ponto_.itens[0].duracaoS : 0; }  // o que falta do primeiro setor
 
  private:
   ConfigRetomada config_;
@@ -76,6 +83,7 @@ class Retomada {
   EstadoRetomada estado_ = EstadoRetomada::Inativa;
   uint32_t inicioMs_ = 0;
   uint32_t minutosFora_ = 0;
+  bool foraConhecido_ = false;
   bool pular_ = false;
 };
 

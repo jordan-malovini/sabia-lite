@@ -1,6 +1,9 @@
 #include "Solo.h"
 
 #include <math.h>
+#include <string.h>
+
+#include <initializer_list>
 
 namespace sabia {
 
@@ -22,9 +25,17 @@ const char* nomeDaFaixa(FaixaSolo f) {
   }
 }
 
+FaixaSolo faixaDoNome(const char* nome) {
+  for (FaixaSolo f : {FaixaSolo::Encharcado, FaixaSolo::Ideal, FaixaSolo::Atencao, FaixaSolo::Critico})
+    if (nome != nullptr && strcmp(nome, nomeDaFaixa(f)) == 0) return f;
+  return FaixaSolo::Sem;
+}
+
 uint32_t regaPeloSolo(float u, uint32_t idadeS, const LimitesSolo& lim, uint32_t programadaS, uint32_t maximoS,
-                      FaixaSolo* faixa, bool* valeu) {
-  FaixaSolo f = idadeS > SOLO_VALIDADE_S ? FaixaSolo::Sem : faixaDoSolo(u, lim);
+                      FaixaSolo* faixa, bool* valeu, FaixaSolo doSensor) {
+  FaixaSolo f = idadeS > SOLO_VALIDADE_S || isnan(u) ? FaixaSolo::Sem
+                : doSensor != FaixaSolo::Sem        ? doSensor
+                                                    : faixaDoSolo(u, lim);
   if (faixa) *faixa = f;
   if (valeu) *valeu = f != FaixaSolo::Sem;
   switch (f) {
