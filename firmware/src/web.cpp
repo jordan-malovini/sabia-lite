@@ -3,6 +3,8 @@
 // Entrega a página (embutida no firmware, ver embutir_pagina.py) e responde
 // aos endereços de docs/api.md. Roda numa tarefa própria: se a rede travar ou
 // um cliente demorar, o loop das válvulas e da bomba continua no ritmo dele.
+// A conversa com a internet (Drive, e-mail, clima e hora) roda numa terceira
+// tarefa, para a página responder mesmo com a internet ruim.
 // Cada pedido fecha a trava só enquanto lê ou altera o estado; a resposta é
 // enviada com a trava já aberta.
 //
@@ -30,8 +32,9 @@
 #include <esp_random.h>
 #endif
 
+#include "MarcaFirmware.h"
 #include "pagina_gz.h"
-#include "pinos.h"
+#include "pinos.h"  // SABIA_VERSAO
 #include "RadioLora.h"
 #include "sistema.h"
 
@@ -55,8 +58,6 @@
 
 namespace sabia {
 
-static void tratarTestePinos();  // teste de pinos, no fim do arquivo
-
 static const char* const TIPO_JSON = "application/json";
 static const char* const TIPO_TEXTO = "text/plain; charset=utf-8";
 
@@ -78,7 +79,7 @@ static bool apLigado = false, apSempre = false, temWifiDaCasa = false;
 static bool estavaConectado = false;
 static uint32_t semConexaoDesdeMs = 0, conectadoDesdeMs = 0, ultimaTentativaMs = 0;
 static String nomeWifi, nomeAp;
-static uint32_t ultimoNtpMs = 0;  // relógio pela internet (ver acertarPelaInternet)
+static volatile uint32_t ultimoNtpMs = 0;  // relógio pela internet (ver acertarPelaInternet)
 static bool ntpFeito = false;
 
 // Portal: na rede própria, todo nome (google.com, o teste de internet do
@@ -232,10 +233,11 @@ static void acertarPelaInternet() {
   int64_t segRtc = d.temHora ? static_cast<int64_t>(minutoAbsoluto(d.agora)) * 60 + d.segundo : 0;
   int64_t diferenca = segRede - segRtc;
   if (diferenca < 0) diferenca = -diferenca;
-  if (diferenca < 2) return;
+  // A hora de agora veio da internet porque o RTC está sem hora certa: acerta mesmo sem diferença.
+  if (diferenca < 2 && !horaDaInternet()) return;
   acertarRelogio(rede.ano, rede.mes, rede.dia, rede.hora, rede.minuto, static_cast<uint8_t>(agora.tm_sec));
   char texto[TAMANHO_EVENTO];
-  if (diferenca < 3600) snprintf(texto, sizeof(texto), "Relogio acertado pela internet (%lld s)", static_cast<long long>(diferenca));
+  if (diferenca >= 2 && diferenca < 3600) snprintf(texto, sizeof(texto), "Relogio acertado pela internet (%lld s)", static_cast<long long>(diferenca));
   else snprintf(texto, sizeof(texto), "Relogio acertado pela internet");
   registrarEvento(texto);
   Serial.printf("\r\n%s\r\n", texto);
@@ -466,6 +468,7 @@ static void tratarEstado() {
     JsonDocument doc;
     DadosTela d = lerDados();
     doc["versao"] = SABIA_VERSAO;
+    doc["compilado"] = __DATE__ " " __TIME__;  // quando este firmware foi feito (hora do servidor, UTC)
     if (d.temHora) {
       char hora[48];  // folga para o compilador não reclamar de texto cortado
       int fuso = (ajustes.fusoMin < 0 ? -ajustes.fusoMin : ajustes.fusoMin) % 1440;
@@ -497,6 +500,12 @@ static void tratarEstado() {
     }
     if (driveUltimoErro()[0] != 0) drive["erro"] = driveUltimoErro();
     else drive["erro"] = static_cast<const char*>(nullptr);
+    JsonObject alertas = sistema["alertas"].to<JsonObject>();
+    alertas["ativo"] = ajustes.alertas;
+    if (alertasUltimoSinalMin() >= 0) alertas["sinalMin"] = alertasUltimoSinalMin();
+    else alertas["sinalMin"] = static_cast<const char*>(nullptr);
+    if (alertasErro()[0] != 0) alertas["erro"] = alertasErro();
+    else alertas["erro"] = static_cast<const char*>(nullptr);
     sistema["rtc"] = temRelogio();
     sistema["rtcSemBateria"] = relogioPerdeuHora();
     sistema["horaInternet"] = horaDaInternet();
@@ -513,6 +522,12 @@ static void tratarEstado() {
     if (const char* nome = sensoresNomeClima()) sistema["sensorClima"] = nome;
     else sistema["sensorClima"] = static_cast<const char*>(nullptr);
     sistema["ligadoHa"] = static_cast<uint32_t>(esp_timer_get_time() / 1000000LL);
+    if (firmwareEmTeste()) {  // ainda volta para o anterior se reiniciar
+      uint32_t passou = millis();
+      sistema["firmwareConfirmaS"] = passou >= FIRMWARE_TESTE_MS ? 0 : (FIRMWARE_TESTE_MS - passou) / 1000UL;
+    } else {
+      sistema["firmwareConfirmaS"] = static_cast<const char*>(nullptr);
+    }
 
     JsonObject sessao = doc["sessao"].to<JsonObject>();
     sessao["logado"] = logado;
@@ -547,6 +562,8 @@ static void tratarEstado() {
     medida("pressaoHpa", leitura.pressaoHpa, 1);
     medida("lux", leitura.lux, 0);
     medida("et0HojeMm", balancoEt0Hoje(), 1);
+    if (const char* fonte = balancoEt0Fonte()) clima["et0Fonte"] = fonte;
+    else clima["et0Fonte"] = static_cast<const char*>(nullptr);
     medida("chuva24hMm", balancoChuva24hMm(), 1);
     medida("ventoMs", ventoAgoraMs(false), 1);
     medida("rajadaMs", ventoAgoraMs(true), 1);
@@ -562,6 +579,7 @@ static void tratarEstado() {
     vento["limiteMs"] = ajustes.vento.limiteMs;
 
     doc["adiandoPorChuva"] = balancoAdiando();
+    doc["avisoPluviometro"] = avisoPluviometroAtivo();
     doc["balancoAtivo"] = ajustes.balancoHidrico && balancoConfiavel();
 
     JsonArray setores = doc["setores"].to<JsonArray>();
@@ -608,6 +626,11 @@ static const char* executarComando(JsonVariantConst c) {
     return controlador.parar(static_cast<uint8_t>(setor)) ? nullptr : "Esse setor não está regando nem na fila";
   }
   if (strcmp(acao, "enviarDrive") == 0) return drivePedirEnvio();
+  if (strcmp(acao, "testarAlerta") == 0) return alertasTestar();
+  if (strcmp(acao, "dispensarAviso") == 0) {
+    avisoPluviometroDispensar();
+    return nullptr;
+  }
   if (strcmp(acao, "soloCheio") == 0) {
     balancoEncher();
     return nullptr;
@@ -625,7 +648,9 @@ static const char* executarComando(JsonVariantConst c) {
   if (strcmp(acao, "ciclo") == 0) {
     uint32_t duracoes[NUM_SETORES];
     for (uint8_t i = 0; i < NUM_SETORES; i++) duracoes[i] = ajustes.duracaoPadraoMin[i] * 60UL;
-    return controlador.iniciarCiclo(duracoes) > 0 ? nullptr : "Nenhum setor entrou na fila";
+    if (controlador.iniciarCiclo(duracoes) == 0) return "Nenhum setor entrou na fila";
+    agenda.cancelarPerdidos();  // o ciclo já rega tudo
+    return nullptr;
   }
   if (strcmp(acao, "programa") == 0) {
     long programa = c["programa"] | -1L;
@@ -684,6 +709,16 @@ static const char* executarComando(JsonVariantConst c) {
     else retomada.cancelar();
     return nullptr;
   }
+  if (strcmp(acao, "recuperar") == 0 || strcmp(acao, "cancelarRecuperacao") == 0) {
+    if (agenda.devendo() == 0) return "Não há rega atrasada esperando";
+    if (acao[0] == 'r') {
+      agenda.recuperarAgora();
+    } else {
+      agenda.cancelarPerdidos();
+      registrarEvento("Rega atrasada cancelada pela pagina");
+    }
+    return nullptr;
+  }
   if (strcmp(acao, "reiniciar") == 0) {
     pedirReinicio();
     return nullptr;
@@ -711,13 +746,19 @@ static void tratarComando() {
 // ---------------------------------------------------------------------------
 static bool otaLogado = false;
 static String otaErro;
+// Vai dentro do firmware: um módulo recusa o arquivo que tem a marca de outro (MarcaFirmware.h).
+// O firmware sem marca (Sabiá completo ou um Lite antigo) continua sendo aceito.
+static const char MARCA[] __attribute__((used)) = "fw-ecossistema:sabialite;";
+static comum::LeitorDeMarca leitorDeMarca(MARCA);
 
 static void receberFirmware() {
   HTTPUpload& envio = servidor.upload();
   if (envio.status == UPLOAD_FILE_START) {
     otaErro = "";
+    leitorDeMarca.reiniciar();
     otaLogado = sessaoAtual() != nullptr;
     if (!otaLogado) return;
+    firmwareConfirmar();  // quem está mandando outro pela página mostra que este funciona
     String nome = envio.filename;
     nome.toLowerCase();
     if (nome.indexOf("completo") >= 0) {  // a imagem completa começa no bootloader (0x0): não serve aqui
@@ -726,9 +767,19 @@ static void receberFirmware() {
     }
     if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) otaErro = Update.errorString();
   } else if (envio.status == UPLOAD_FILE_WRITE) {
-    if (otaLogado && otaErro.isEmpty() && Update.write(envio.buf, envio.currentSize) != envio.currentSize) {
-      otaErro = Update.errorString();
+    if (!otaLogado || !otaErro.isEmpty()) return;
+    // O app começa com E9 e tem a descrição dele (32 54 CD AB) no byte 32: o arquivo completo não tem.
+    if (envio.totalSize == 0 && (envio.currentSize < 36 || envio.buf[0] != 0xE9 || envio.buf[32] != 0x32 ||
+                                 envio.buf[33] != 0x54 || envio.buf[34] != 0xCD || envio.buf[35] != 0xAB)) {
+      otaErro = "Arquivo errado: use o firmware.bin";
+      return;
     }
+    leitorDeMarca.alimentar(envio.buf, envio.currentSize);
+    if (leitorDeMarca.outro()[0]) {
+      otaErro = String("Esse arquivo é do ") + leitorDeMarca.outro() + ": use o firmware.bin do Sabiá Lite";
+      return;
+    }
+    if (Update.write(envio.buf, envio.currentSize) != envio.currentSize) otaErro = Update.errorString();
   } else if (envio.status == UPLOAD_FILE_END) {
     if (otaLogado && otaErro.isEmpty() && !Update.end(true)) otaErro = Update.errorString();
   } else if (envio.status == UPLOAD_FILE_ABORTED) {
@@ -746,6 +797,7 @@ static void terminarFirmware() {
   responderOk();
   {
     Trava t;
+    memoria.remove("voltaAvisada");
     controlador.pararTudo();  // a rega em andamento não fica pela metade com a placa reiniciando
     registrarEvento("Firmware atualizado pela pagina: reiniciando");
   }
@@ -757,11 +809,13 @@ static void terminarFirmware() {
 // Configuração
 // ---------------------------------------------------------------------------
 static void tratarLerConfig() {
+  bool logado = sessaoAtual() != nullptr;
   String corpo;
   {
     Trava t;
     JsonDocument doc;
     configCarregar(doc);
+    if (!logado) ocultarSegredos(doc);  // o endereço do Apps Script só para quem entrou
     JsonArray programas = doc["programas"].to<JsonArray>();
     for (uint8_t i = 0; i < NUM_PROGRAMAS; i++) programaParaJson(agenda.programa(i), programas.add<JsonObject>());
     comum::loraLerConfig(doc.as<JsonObject>());  // pinos do rádio LoRa (gravados à parte, base comum)
@@ -778,6 +832,9 @@ static void tratarGravarConfig() {
   bool redeMudou = false;
   {
     Trava t;
+    JsonDocument antiga;
+    configCarregar(antiga);
+    restaurarSegredos(doc, antiga.as<JsonVariantConst>());
     const char* invalido = validarConfig(doc.as<JsonVariantConst>());
     if (invalido == nullptr) invalido = comum::loraAplicarConfig(doc.as<JsonVariantConst>());  // vale ao reiniciar
     if (invalido != nullptr) {
@@ -786,8 +843,6 @@ static void tratarGravarConfig() {
       for (uint8_t i = 0; i < NUM_PROGRAMAS; i++) programaDeJson(doc["programas"][i].as<JsonVariantConst>(), agenda.programa(i));
       salvarAgenda();
 
-      JsonDocument antiga;
-      configCarregar(antiga);
       const char* wifiSenha = doc["rede"]["wifiSenha"] | "";
       const char* apSenha = doc["rede"]["apSenha"] | "";
       const char* novaSenha = doc["seguranca"]["novaSenha"] | "";
@@ -884,8 +939,36 @@ static void tratarPagina() {
   servidor.send_P(200, "text/html; charset=utf-8", reinterpret_cast<const char*>(PAGINA_GZ), PAGINA_GZ_TAMANHO);
 }
 
+// Tudo o que espera a internet. Com a Starlink procurando satélite, uma
+// consulta pode levar dezenas de segundos: aqui isso não atrasa a página.
+static void tarefaNuvem(void*) {
+  for (;;) {
+    caixaPreta.etapaNuvem = ETAPA_WEB_HORA;
+    ntpTick();
+    caixaPreta.etapaNuvem = ETAPA_WEB_DRIVE;
+    driveTick();
+    alertasTick();
+    caixaPreta.etapaNuvem = ETAPA_WEB_PREVISAO;
+    previsaoTick();
+    caixaPreta.etapaNuvem = ETAPA_NENHUMA;
+    caixaPreta.pilhaNuvem = uxTaskGetStackHighWaterMark(nullptr);
+    delay(50);
+  }
+}
+
+// Firmware novo: depois de alguns minutos com a página no ar, fica de vez.
+static void conferirFirmware() {
+  static bool conferido = false;
+  if (conferido || millis() < FIRMWARE_TESTE_MS) return;
+  conferido = true;
+  if (!firmwareConfirmar()) return;
+  Trava t;
+  registrarEvento("Firmware novo confirmado");
+}
+
 static void tarefaWeb(void*) {
   redeConfigurar();
+  xTaskCreatePinnedToCore(tarefaNuvem, "nuvem", 16384, nullptr, 1, nullptr, ARDUINO_RUNNING_CORE);
   if (memoria.getBytesLength("lembrados") == sizeof(lembrados)) memoria.getBytes("lembrados", &lembrados, sizeof(lembrados));
 
   static const char* cabecalhos[] = {"Cookie"};
@@ -900,7 +983,6 @@ static void tarefaWeb(void*) {
   servidor.on("/api/config", HTTP_PUT, tratarGravarConfig);
   servidor.on("/api/historico", HTTP_GET, tratarHistorico);
   servidor.on("/api/csv", HTTP_GET, tratarCsv);
-  servidor.on("/teste-pinos", HTTP_GET, tratarTestePinos);
   servidor.on("/api/firmware", HTTP_POST, terminarFirmware, receberFirmware);
   servidor.onNotFound([]() {
     // Quem está na rede própria e pediu outro site (o teste de conexão do
@@ -922,70 +1004,18 @@ static void tarefaWeb(void*) {
   servidor.begin();
 
   for (;;) {
+    caixaPreta.etapaWeb = ETAPA_WEB_PAGINA;
     servidor.handleClient();
     if (apLigado) dnsPortal.processNextRequest();
+    caixaPreta.etapaWeb = ETAPA_WEB_REDE;
     redeTick();
-    ntpTick();
-    driveTick();
-    previsaoTick();
+    conferirFirmware();
+    caixaPreta.etapaWeb = ETAPA_NENHUMA;
+    caixaPreta.pilhaWeb = uxTaskGetStackHighWaterMark(nullptr);
     delay(2);
   }
 }
 
-
-// ---------------------------------------------------------------------------
-// Teste de pinos (/teste-pinos): como o teste do pluviômetro, mas para os
-// pinos de sinal. Cada pino vira entrada com pull-up e a página mostra se ele
-// está solto (1) ou encostado no GND (0). Encoste um fio do pino no GND e veja
-// mudar. Mexe nos pinos do I2C e do display: reinicie o ESP depois do teste.
-// Os pinos dos relés e da bomba nunca entram aqui.
-// ---------------------------------------------------------------------------
-static void tratarTestePinos() {
-  struct Item { uint8_t pino; const char* uso; };
-  static const Item itens[] = {
-    {PINO_SDA, "I2C SDA"}, {PINO_SCL, "I2C SCL"},
-    {PINO_LCD_CS, "display RS"}, {PINO_LCD_MOSI, "display R/W"}, {PINO_LCD_SCK, "display E"},
-    {PINO_ENCODER_A, "encoder A"}, {PINO_ENCODER_B, "encoder B"}, {PINO_ENCODER_BOTAO, "encoder botao"},
-    {21, "GPIO 21"},
-  };
-  // ?baixo=N: o pino N vira saída em 0 V por 30 s, para medir com o multímetro
-  // na outra ponta do fio (no módulo). Se lá não der 0 V, o caminho está aberto.
-  if (servidor.hasArg("baixo")) {
-    int n = servidor.arg("baixo").toInt();
-    bool permitido = false;
-    for (const Item& i : itens) permitido |= (i.pino == n);
-    if (!permitido) { servidor.send(400, "text/plain; charset=utf-8", "Pino fora da lista"); return; }
-    pinMode(n, OUTPUT);
-    digitalWrite(n, LOW);
-    servidor.send(200, "text/html; charset=utf-8",
-                  "<!DOCTYPE html><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
-                  "<body style='font-family:system-ui;margin:16px'><h2>GPIO " + String(n) + " em 0 V por 30 s</h2>"
-                  "<p>Meça agora com o multímetro, entre o GND e a ponta do fio no módulo. Deve dar perto de 0 V."
-                  "</p><p><a href='/teste-pinos'>Voltar</a></p></body>");
-    delay(30000);  // a tarefa da web fica parada; o controle segue no outro núcleo
-    pinMode(n, INPUT_PULLUP);
-    return;
-  }
-  String html = F("<!DOCTYPE html><html><head><meta charset='utf-8'>"
-                  "<meta name='viewport' content='width=device-width'><meta http-equiv='refresh' content='1'>"
-                  "<title>SABIA LITE - teste de pinos</title><style>body{font-family:system-ui;margin:16px}"
-                  "td{padding:6px 10px;border-bottom:1px solid #ccc}.g{background:#c8f7c5;font-weight:bold}</style>"
-                  "</head><body><h2>Teste de pinos</h2><p>Para pôr um pino em 0 V por 30 s e medir na ponta do fio: "
-                  "<code>/teste-pinos?baixo=9</code> (troque o 9 pelo pino).</p><p>Encoste um fio do pino no GND: a linha fica verde.<br>"
-                  "Atualiza sozinha a cada 1 s. <b>Reinicie o ESP depois do teste.</b></p><table>"
-                  "<tr><td>GPIO</td><td>Uso</td><td>Estado</td></tr>");
-  for (const Item& i : itens) {
-    pinMode(i.pino, INPUT_PULLUP);
-    delayMicroseconds(50);
-    bool noGnd = digitalRead(i.pino) == LOW;
-    html += noGnd ? "<tr class='g'>" : "<tr>";
-    html += "<td>" + String(i.pino) + "</td><td>" + i.uso + "</td><td>";
-    html += noGnd ? "0 - no GND" : "1 - solto";
-    html += "</td></tr>";
-  }
-  html += F("</table></body></html>");
-  servidor.send(200, "text/html; charset=utf-8", html);
-}
 
 void webIniciar() { xTaskCreatePinnedToCore(tarefaWeb, "web", 16384, nullptr, 1, nullptr, ARDUINO_RUNNING_CORE); }
 

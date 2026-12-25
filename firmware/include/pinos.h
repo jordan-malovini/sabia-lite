@@ -38,12 +38,14 @@ constexpr uint8_t PINO_SD_MOSI = 41;
 #define SABIA_VERSAO "0.4-dev"
 
 // Rádio LoRa SX1262 (OPCIONAL, docs/hardware.md). Padrão do firmware; dá para trocar em Ajustes > Rádio LoRa.
-// Divide o barramento do display (SCK 12, MOSI 11), com CS próprio. O 43 e o 44 ficam livres porque
-// o serial vai pelo USB nativo (platformio.ini). O 13 e o 14 eram da estação, que no Lite não existe.
+// Divide o barramento do display (SCK 12, MOSI 11), com CS próprio. O 43 serve de CS porque o serial
+// vai pelo USB nativo (platformio.ini). O 13 e o 14 eram da estação, que no Lite não existe.
+// O 44 não serve para o DIO1: na placa ele está preso ao chip da porta USB "UART". O 3 é pino de boot,
+// mas de fábrica o ESP ignora o nível dele, e o DIO1 é uma saída do rádio.
 constexpr int8_t PINO_LORA_SCK = 12;
 constexpr int8_t PINO_LORA_MOSI = 11;
 constexpr int8_t PINO_LORA_MISO = 13;
 constexpr int8_t PINO_LORA_CS = 43;
-constexpr int8_t PINO_LORA_DIO1 = 44;
+constexpr int8_t PINO_LORA_DIO1 = 3;
 constexpr int8_t PINO_LORA_BUSY = 14;
 constexpr int8_t PINO_LORA_RESET = -1;  // sem pino livre: fica solto (funciona sem ele)

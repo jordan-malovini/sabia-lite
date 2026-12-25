@@ -6,7 +6,7 @@ Mesmo painel do [`painel.py`](../painel/README.md), aberto por um link no celula
 
 Use a **mesma conta do Google** que recebe os dados.
 
-1. Em [script.google.com](https://script.google.com), clique em **Novo projeto** e dê o nome `SABIA-LITE Painel`. É um projeto separado do que recebe os dados.
+1. Em [script.google.com](https://script.google.com), clique em **Novo projeto** e dê o nome `SABIA-LITE Painel`. É um projeto separado do que recebe os dados (o `SITIO`, ver [docs/drive.md](../../docs/drive.md)).
 2. No `Código.gs`, apague tudo e cole o conteúdo de `Codigo.gs`.
 3. Clique no **+** ao lado de "Arquivos", escolha **HTML** e dê o nome `Painel` (sem `.html`). Apague tudo e cole o conteúdo de `Painel.html`.
 4. Salve e clique em **Implantar → Nova implantação → App da Web**.

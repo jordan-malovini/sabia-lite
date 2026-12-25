@@ -4,6 +4,7 @@
 #include <unity.h>
 
 #include "Controlador.h"
+#include "Medidor.h"
 
 using namespace sabia;
 
@@ -436,8 +437,139 @@ void test_aspersao_na_mao_nao_espera_o_vento() {
   TEST_ASSERT_EQUAL(1, c.setorAtivo());
 }
 
+void test_pausa_esquecida_para_tudo() {
+  SaidasFalsas s;
+  Config cfg = configTeste();
+  cfg.pausaMaximaS = 600;
+  Controlador c(s, cfg);
+  c.iniciar();
+  c.pedir(2, 60);
+  c.pedir(5, 30);
+  c.tick(agora);
+  avancar(c, 12000);
+  c.pausar();
+  TEST_ASSERT_EQUAL_UINT32(600, c.pausaRestanteS());
+  avancar(c, 599000);
+  TEST_ASSERT_EQUAL(Estado::Pausado, c.estado());
+  TEST_ASSERT_FALSE(c.consumirPausaVencida());
+  avancar(c, 2000);
+  TEST_ASSERT_TRUE(c.consumirPausaVencida());
+  TEST_ASSERT_FALSE(c.consumirPausaVencida());  // avisa uma vez só
+  avancar(c, 5000);
+  TEST_ASSERT_EQUAL(Estado::Ocioso, c.estado());
+  TEST_ASSERT_EQUAL(0, c.tamanhoFila());
+  TEST_ASSERT_EQUAL(0, s.abertas());
+  TEST_ASSERT_FALSE(s.bombaLigada);
+}
+
+void test_pausa_sem_limite_fica() {
+  SaidasFalsas s;
+  Config cfg = configTeste();
+  cfg.pausaMaximaS = 0;
+  Controlador c(s, cfg);
+  c.iniciar();
+  c.pedir(1, 60);
+  c.tick(agora);
+  avancar(c, 5000);
+  c.pausar();
+  avancar(c, 3UL * 3600UL * 1000UL);
+  TEST_ASSERT_EQUAL(Estado::Pausado, c.estado());
+  TEST_ASSERT_EQUAL_UINT32(0, c.pausaRestanteS());
+  TEST_ASSERT_FALSE(c.consumirPausaVencida());
+}
+
+void test_regado_nao_conta_a_pausa() {
+  SaidasFalsas s;
+  Controlador c(s, configTeste());
+  c.iniciar();
+  c.pedir(2, 60);
+  c.tick(agora);
+  avancar(c, 2000 + 20000);
+  TEST_ASSERT_EQUAL_UINT32(20, c.regadoS());
+  c.pausar();
+  avancar(c, 300000);
+  TEST_ASSERT_EQUAL_UINT32(20, c.regadoS());
+  c.retomar();
+  TEST_ASSERT_EQUAL_UINT32(20, c.regadoS());  // religando
+  avancar(c, 2000 + 10000);
+  TEST_ASSERT_EQUAL_UINT32(30, c.regadoS());
+  c.pausar();
+  TEST_ASSERT_EQUAL_UINT32(30, c.regadoS());
+  TEST_ASSERT_EQUAL_UINT32(30, c.restanteS());
+}
+
+void test_medidor_nao_conta_a_pausa() {
+  SaidasFalsas s;
+  Controlador c(s, configTeste());
+  MedidorRega m;
+  c.iniciar();
+  c.pedir(2, 60);
+  c.pedir(5, 30);
+  uint32_t medido[NUM_SETORES + 1] = {};
+  for (uint32_t t = 0; t < 900000; t += 100) {
+    c.tick(agora = t);
+    uint8_t setor = 0;
+    uint32_t segundos = 0;
+    if (m.tick(c.setorAtivo(), c.pausado(), agora, setor, segundos)) medido[setor] = segundos;
+    if (t == 22000) c.pausar();    // 20 s regando
+    if (t == 622000) c.retomar();  // 10 min parado
+  }
+  TEST_ASSERT_TRUE(medido[2] >= 62 && medido[2] <= 68);  // 60 s mais as duas aberturas de válvula
+  TEST_ASSERT_TRUE(medido[5] >= 29 && medido[5] <= 35);
+}
+
+static uint32_t revisorFalso(uint8_t setor, uint32_t duracaoS) {
+  if (setor == 2) return 0;    // solo encharcado: não rega
+  if (setor == 3) return 900;  // crítico: pede mais que o máximo (600 s)
+  return duracaoS;
+}
+
+void test_revisor_decide_na_hora_de_comecar() {
+  SaidasFalsas s;
+  Controlador c(s, configTeste());
+  c.iniciar();
+  c.definirRevisor(revisorFalso);
+  c.pedir(1, 30, true);
+  c.pedir(2, 30, true);
+  c.pedir(3, 30, true);
+  c.pedir(2, 30);  // repetido: não entra
+  avancar(c, 3000);
+  TEST_ASSERT_EQUAL_UINT8(1, c.setorAtivo());
+  TEST_ASSERT_EQUAL(2, c.tamanhoFila());  // o 2 ainda está na fila: só é conferido na hora dele
+  avancar(c, 35000);
+  TEST_ASSERT_EQUAL_UINT8(3, c.setorAtivo());
+  TEST_ASSERT_EQUAL_UINT32(600, c.duracaoAtualS());
+  TEST_ASSERT_EQUAL(0, c.tamanhoFila());
+  TEST_ASSERT_FALSE(s.valvulas[2]);
+}
+
+void test_revisor_nao_mexe_no_pedido_na_mao() {
+  SaidasFalsas s;
+  Controlador c(s, configTeste());
+  c.iniciar();
+  c.definirRevisor(revisorFalso);
+  c.pedir(2, 30);
+  avancar(c, 500);
+  TEST_ASSERT_EQUAL_UINT8(2, c.setorAtivo());
+}
+
+void test_revisor_pula_tudo() {
+  SaidasFalsas s;
+  Controlador c(s, configTeste());
+  c.iniciar();
+  c.definirRevisor(revisorFalso);
+  c.pedir(2, 30, true);
+  avancar(c, 5000);
+  TEST_ASSERT_EQUAL_UINT8(0, c.setorAtivo());
+  TEST_ASSERT_EQUAL(0, c.tamanhoFila());
+  TEST_ASSERT_EQUAL(0, s.abertas());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_revisor_decide_na_hora_de_comecar);
+  RUN_TEST(test_revisor_nao_mexe_no_pedido_na_mao);
+  RUN_TEST(test_revisor_pula_tudo);
   RUN_TEST(test_sequencia_valvula_bomba);
   RUN_TEST(test_fila_um_setor_por_vez);
   RUN_TEST(test_troca_com_sobreposicao);
@@ -459,5 +591,9 @@ int main(int, char**) {
   RUN_TEST(test_aspersao_espera_o_vento);
   RUN_TEST(test_aspersao_na_mao_nao_espera_o_vento);
   RUN_TEST(test_pular_e_parar_com_rega_pausada);
+  RUN_TEST(test_pausa_esquecida_para_tudo);
+  RUN_TEST(test_pausa_sem_limite_fica);
+  RUN_TEST(test_regado_nao_conta_a_pausa);
+  RUN_TEST(test_medidor_nao_conta_a_pausa);
   return UNITY_END();
 }

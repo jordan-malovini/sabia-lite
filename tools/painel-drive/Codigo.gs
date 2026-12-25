@@ -2,7 +2,7 @@
  * SABIÁ LITE - painel na web, lendo as planilhas da pasta "SABIA-LITE" do Drive.
  *
  * É um projeto do Apps Script SEPARADO do que recebe os dados
- * (tools/drive/Codigo.gs). Implantar com acesso "Somente eu".
+ * (comum/drive/Sitio.gs). Implantar com acesso "Somente eu".
  * Só lê as planilhas, não muda nada nelas. Como instalar: README.md.
  */
 

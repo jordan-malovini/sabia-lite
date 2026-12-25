@@ -79,6 +79,10 @@ struct Ajustes {
   bool drive = false;
   char driveUrl[TAMANHO_URL] = "";
   float envioHoras = 24.0f;
+  bool alertas = false;         // e-mail de alerta, pelo mesmo Apps Script
+
+  // Evaporação (ET0) do balanço: da internet (Open-Meteo) ou só do sensor
+  bool et0Internet = true;
 
   Ajustes();
 };
@@ -96,6 +100,10 @@ void dataDeDias(uint32_t dias, char saida[11]);
 void programaParaJson(const Programa& p, JsonObject saida);
 const char* programaDeJson(JsonVariantConst entrada, Programa& p);
 
+// Resposta do Open-Meteo com daily=et0_fao_evapotranspiration. Guarda em `saida`
+// os dias que vierem com valor e devolve quantos foram.
+uint8_t lerEt0OpenMeteo(JsonVariantConst resposta, Et0Internet& saida);
+
 // Fuso da página ("America/Sao_Paulo") em minutos em relação ao UTC.
 // O Brasil não tem horário de verão desde 2019. Fuso desconhecido: -180.
 int16_t fusoParaMinutos(const char* fuso);
@@ -110,6 +118,12 @@ void mesclar(JsonVariant destino, JsonVariantConst origem);
 // Confere a configuração inteira que veio da página (com "programas").
 // Devolve nullptr se está tudo certo ou o motivo do erro.
 const char* validarConfig(JsonVariantConst cfg);
+
+// O endereço do Apps Script é como uma senha, e o nome do Wi-Fi e a latitude/longitude
+// dizem onde é a casa: sem sessão, a página recebe os campos vazios e um aviso (ex.:
+// "driveUrlOculto"). restaurarSegredos devolve o gravado se o PUT vier assim.
+void ocultarSegredos(JsonDocument& doc);
+void restaurarSegredos(JsonDocument& novo, JsonVariantConst antigo);
 
 // Tira da configuração o que o firmware aplica. Campos ausentes ficam no padrão.
 void lerAjustes(JsonVariantConst cfg, Ajustes& ajustes);

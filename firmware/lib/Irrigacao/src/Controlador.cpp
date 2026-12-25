@@ -11,7 +11,8 @@ void Controlador::iniciar() {
   estado_ = Estado::Ocioso;
   atual_ = {0, 0, false};
   proximo_ = {0, 0, false};
-  encerrar_ = pularProximo_ = abortar_ = false;
+  encerrar_ = pularProximo_ = abortar_ = pausaVencida_ = false;
+  regadoAntesS_ = 0;
   tamanho_ = 0;
 }
 
@@ -19,8 +20,7 @@ Resultado Controlador::pedir(uint8_t setor, uint32_t duracaoS, bool automatico) 
   if (setor < 1 || setor > NUM_SETORES) return Resultado::SetorInvalido;
   if (config_.setorDesativado[setor - 1]) return Resultado::SetorDesativado;
   if (duracaoS == 0) return Resultado::DuracaoInvalida;
-  uint32_t maximo = config_.tempoMaximoSetorS[setor - 1] != 0 ? config_.tempoMaximoSetorS[setor - 1] : config_.tempoMaximoS;
-  if (duracaoS > maximo) duracaoS = maximo;
+  duracaoS = limitarDuracao(setor, duracaoS);
 
   // Um setor que já está regando (e não está sendo encerrado) não entra de novo.
   if (setor == atual_.setor && !encerrar_ && estado_ != Estado::Trocando) return Resultado::JaNaFila;
@@ -30,6 +30,11 @@ Resultado Controlador::pedir(uint8_t setor, uint32_t duracaoS, bool automatico) 
 
   fila_[tamanho_++] = {setor, duracaoS, automatico};
   return Resultado::Aceito;
+}
+
+uint32_t Controlador::limitarDuracao(uint8_t setor, uint32_t duracaoS) const {
+  uint32_t maximo = config_.tempoMaximoSetorS[setor - 1] != 0 ? config_.tempoMaximoSetorS[setor - 1] : config_.tempoMaximoS;
+  return duracaoS > maximo ? maximo : duracaoS;
 }
 
 uint8_t Controlador::iniciarCiclo(const uint32_t duracoesS[NUM_SETORES]) {
@@ -73,7 +78,9 @@ void Controlador::pararTudo() {
 
 bool Controlador::pausar() {
   if (estado_ != Estado::Regando || encerrar_) return false;
-  atual_.duracaoS = restanteS();
+  uint32_t falta = restanteS();
+  regadoAntesS_ += atual_.duracaoS - falta;
+  atual_.duracaoS = falta;
   saidas_.bomba(false);
   mudar(Estado::Pausado, ultimoTickMs_);
   return true;
@@ -91,7 +98,7 @@ void Controlador::tick(uint32_t agoraMs) {
 
   switch (estado_) {
     case Estado::Ocioso: {
-      int i = proximoLiberado();
+      int i = escolherProximo();
       if (i >= 0) iniciarProximo(agoraMs, static_cast<size_t>(i));
       break;
     }
@@ -108,7 +115,7 @@ void Controlador::tick(uint32_t agoraMs) {
 
     case Estado::Regando:
       if (encerrar_ || decorrido(agoraMs) >= atual_.duracaoS * 1000UL) {
-        int i = abortar_ ? -1 : proximoLiberado();
+        int i = abortar_ ? -1 : escolherProximo();
         if (i >= 0) {
           // Há um próximo setor: abre a válvula dele com a bomba ligada.
           proximo_ = fila_[i];
@@ -131,6 +138,7 @@ void Controlador::tick(uint32_t agoraMs) {
         saidas_.valvula(atual_.setor, false);
         atual_ = proximo_;
         proximo_ = {0, 0, false};
+        regadoAntesS_ = 0;
         encerrar_ = pularProximo_;
         pularProximo_ = false;
         mudar(Estado::Regando, agoraMs);
@@ -150,13 +158,19 @@ void Controlador::tick(uint32_t agoraMs) {
 
     case Estado::Pausado:
       // Pular ou parar com a rega pausada: a bomba já está desligada, só fecha a válvula.
-      if (encerrar_) mudar(Estado::FechandoValvula, agoraMs);
+      if (encerrar_) {
+        mudar(Estado::FechandoValvula, agoraMs);
+      } else if (config_.pausaMaximaS != 0 && decorrido(agoraMs) >= config_.pausaMaximaS * 1000UL) {
+        // Pausa esquecida: para tudo, para a válvula não ficar aberta nem a fila presa.
+        pararTudo();
+        pausaVencida_ = true;
+      }
       break;
 
     case Estado::Pausa:
       if (decorrido(agoraMs) >= config_.pausaEntreSetoresMs) {
         mudar(Estado::Ocioso, agoraMs);
-        int i = proximoLiberado();
+        int i = escolherProximo();
         if (i >= 0) iniciarProximo(agoraMs, static_cast<size_t>(i));
       }
       break;
@@ -175,6 +189,23 @@ uint32_t Controlador::restanteS() const {
     default:
       return 0;
   }
+}
+
+uint32_t Controlador::regadoS() const {
+  if (atual_.setor == 0) return 0;
+  return regadoAntesS_ + (estado_ == Estado::Regando ? atual_.duracaoS - restanteS() : 0);
+}
+
+uint32_t Controlador::pausaRestanteS() const {
+  if (estado_ != Estado::Pausado || config_.pausaMaximaS == 0) return 0;
+  uint32_t passou = decorrido(ultimoTickMs_) / 1000UL;
+  return passou >= config_.pausaMaximaS ? 0 : config_.pausaMaximaS - passou;
+}
+
+bool Controlador::consumirPausaVencida() {
+  bool vencida = pausaVencida_;
+  pausaVencida_ = false;
+  return vencida;
 }
 
 Pedido Controlador::itemFila(size_t indice) const {
@@ -205,6 +236,20 @@ int Controlador::proximoLiberado() const {
   return -1;
 }
 
+int Controlador::escolherProximo() {
+  for (;;) {
+    int i = proximoLiberado();
+    if (i < 0 || revisor_ == nullptr || !fila_[i].automatico) return i;
+    uint32_t duracaoS = revisor_(fila_[i].setor, fila_[i].duracaoS);
+    if (duracaoS == 0) {
+      removerDaFila(static_cast<size_t>(i));
+      continue;
+    }
+    fila_[i].duracaoS = limitarDuracao(fila_[i].setor, duracaoS);
+    return i;  // sai da fila em seguida: não é conferido de novo
+  }
+}
+
 bool Controlador::temAspersaoAutomaticaNaFila() const {
   for (size_t i = 0; i < tamanho_; i++) {
     const Pedido& p = fila_[i];
@@ -221,6 +266,7 @@ void Controlador::iniciarProximo(uint32_t agoraMs, size_t indice) {
   atual_ = fila_[indice];
   removerDaFila(indice);
   encerrar_ = false;
+  regadoAntesS_ = 0;
   saidas_.valvula(atual_.setor, true);
   mudar(Estado::AbrindoValvula, agoraMs);
 }

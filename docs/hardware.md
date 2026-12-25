@@ -33,8 +33,8 @@ O que **não** tem, comparado ao Sabiá: BME280, VEML7700, pluviômetro e anemô
 | 1, 2, 42 | Encoder: A, B e botão | 100 nF em cada pino |
 | 38, 39, 40, 41 | Cartão SD: CS, SCK, MISO, MOSI | HSPI, separado da tela |
 | 13 | MISO do rádio | A tela não usa MISO |
-| 43 | CS do rádio | Livre porque o serial vai pelo USB nativo |
-| 44 | DIO1 do rádio | Livre porque o serial vai pelo USB nativo |
+| 43 | CS do rádio | É saída do ESP; o serial vai pelo USB nativo |
+| 3 | DIO1 do rádio | É pino de boot, mas de fábrica o ESP ignora o nível dele |
 | 14 | BUSY do rádio | |
 | – | RESET do rádio | Sem pino livre: fica solto (o rádio funciona sem ele; só não dá para reiniciá-lo pelo fio) |
 | 48 | LED RGB da própria placa | |
@@ -47,13 +47,16 @@ Sem a estação, sobraram só o 13 e o 14, e o rádio precisa de 6 ou 7 fios. Di
 
 ### Serial pelo USB nativo
 
-Para soltar o 43 e o 44, a placa real (`esp32s3-n16r8`) usa o serial pelo **USB nativo**, como o Ninho e o Bem-te-vi. O monitor serial fica na porta USB marcada como "USB" (não na "UART"). Gravar continua funcionando pelas duas.
+Para usar o 43, a placa real (`esp32s3-n16r8`) usa o serial pelo **USB nativo**, como o Ninho e o Bem-te-vi. O monitor serial fica na porta USB marcada como "USB" (não na "UART"). Gravar continua funcionando pelas duas.
+
+O 44 fica **sem ligar nada**: nas placas DevKitC ele está preso ao chip da porta "UART", que empurra o nível do pino e briga com qualquer sinal de fora.
 
 ### Pinos evitados
 
 | GPIO | Motivo |
 | --- | --- |
-| 0, 3, 45, 46 | Pinos de boot (strapping) |
+| 0, 45, 46 | Pinos de boot (strapping) |
+| 44 | Preso ao chip do USB da porta "UART" |
 | 8 | Não lê na placa da Rev A (teste de pinos do Sabiá) |
 | 19, 20 | USB nativo |
 | 26 a 32 | Memória flash |
@@ -71,7 +74,7 @@ Relés, tela, encoder, RTC, SD e alimentação ligam como no Sabiá (`sabia/docs
 | MOSI | GPIO 11 (junto com o R/W da tela) |
 | MISO | GPIO 13 |
 | NSS (CS) | GPIO 43 |
-| DIO1 | GPIO 44 |
+| DIO1 | GPIO 3 |
 | BUSY | GPIO 14 |
 | NRST | solto |
 | Antena | **sempre ligada** antes de transmitir |

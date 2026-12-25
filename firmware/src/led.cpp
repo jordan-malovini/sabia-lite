@@ -2,8 +2,8 @@
 //
 //   azul por 1 min           enviando ao Drive
 //   azul/vermelho            o último envio falhou
-//   vermelho                 relógio (RTC) não encontrado
-//   vermelho/amarelo         bateria do relógio fraca ou faltando, ou RTC sumiu e a hora vem da internet
+//   vermelho                 sem hora (relógio não encontrado ou sem hora certa)
+//   vermelho/amarelo         bateria do relógio fraca ou faltando, ou a hora está vindo da internet
 //   amarelo                  sem cartão SD, ou falha ao gravar
 //   roxo                     sensor de clima não encontrado
 //   branco                   sensor de luz não encontrado
@@ -44,8 +44,8 @@ void ledTick(uint32_t agoraMs, bool regando) {
   Aviso lista[8];
   uint8_t n = 0;
   if (driveFalhou()) lista[n++] = Aviso::Drive;
-  if (!temRelogio() && !horaDaInternet()) lista[n++] = Aviso::Relogio;
-  else if (!temRelogio() || relogioPerdeuHora()) lista[n++] = Aviso::Bateria;  // sem RTC, na hora da internet
+  if (!horaDaInternet() && (!temRelogio() || !lerDados().temHora)) lista[n++] = Aviso::Relogio;
+  else if (!temRelogio() || relogioPerdeuHora() || horaDaInternet()) lista[n++] = Aviso::Bateria;  // sem RTC, na hora da internet
   if (!registroNoCartao() || !registroTemArmazenamento()) lista[n++] = Aviso::Cartao;
   // Sabiá Lite: sem sensores de clima e de luz na caixa, então sem esses avisos.
   if (agoraMs > PARTIDA_MS && WiFi.status() != WL_CONNECTED) lista[n++] = Aviso::Wifi;
