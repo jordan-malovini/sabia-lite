@@ -1,32 +1,24 @@
 # Envio do registro ao Google Drive
 
-O SABIÁ LITE pode mandar o registro de cada dia para uma planilha no Google Drive. Quem recebe é um pequeno programa (Google Apps Script) que roda na sua conta do Google, de graça. O código dele está em [`tools/drive/Codigo.gs`](../tools/drive/Codigo.gs).
+O SABIÁ LITE pode mandar o registro de cada dia para uma planilha no Google Drive. Quem recebe é um pequeno programa (Google Apps Script) que roda na sua conta do Google, de graça: o **script único do sítio**, [`comum/drive/Sitio.gs`](../comum/drive/Sitio.gs), o mesmo dos outros módulos.
 
-**Estado:** testado com uma conta de verdade em 03/12/2026, pelo botão "Enviar agora". O envio automático depois da meia-noite ainda está em observação.
+**Estado:** o envio foi testado com uma conta de verdade em 03/12/2026 (botão "Enviar agora"), ainda com o script antigo, só do Lite. Com o script único e com o e-mail de alerta, falta o teste numa conta de verdade.
 
 ## Como funciona
 
 - Depois da meia-noite, o controlador envia o arquivo do dia que acabou (chuva, clima, regas e eventos).
-- O script grava as linhas numa planilha por semana (`SABIA-LITE 2026-S46`, por exemplo), dentro da pasta `SABIA-LITE` do seu Drive.
+- O script grava as linhas numa planilha por semana (`SABIA-LITE 2026-S46`, por exemplo), na pasta `SITIO/SABIA-LITE` do seu Drive (ou na `SABIA-LITE` antiga, se ela já existir).
 - O controlador só considera o dia enviado quando o script responde que gravou. Enquanto não responde, o arquivo fica no cartão e o envio é tentado de novo (por até 60 dias).
 - Reenviar o mesmo dia não duplica linhas.
 - Sem internet nada se perde: a irrigação não depende do envio, e os arquivos ficam esperando.
 
 ## Instalar o script (uma vez)
 
-1. Entre em [script.google.com](https://script.google.com) com a conta que vai guardar os dados. O ideal é uma conta só para o projeto.
-2. Clique em **Novo projeto** e dê o nome `SABIA-LITE`.
-3. Apague o que estiver no editor e cole o conteúdo de `tools/drive/Codigo.gs`.
-4. Clique em **Implantar → Nova implantação**. Em "Tipo", escolha **App da Web**.
-5. Em "Executar como", deixe **Eu**. Em "Quem pode acessar", escolha **Qualquer pessoa**.
-6. Clique em **Implantar** e autorize o acesso ao Drive e às planilhas quando o Google pedir.
-7. Copie o **URL do app da Web** (termina em `/exec`).
-
-Para conferir, abra esse endereço no navegador: deve aparecer `{"ok":true,"servico":"SABIA-LITE"}`.
+Siga o passo a passo de [`comum/drive/README.md`](../comum/drive/README.md): um script só, para todos os módulos. Se você já usava o script antigo do Lite, a pasta `SABIA-LITE` continua valendo.
 
 ## Ligar no controlador
 
-Na página do SABIÁ LITE, em **Ajustes → Registro**:
+Na página do SABIÁ LITE, em **Ajustes → Registro e nuvem**:
 
 1. Cole o endereço em "Endereço do Apps Script".
 2. Ligue "Enviar ao Google Drive".
@@ -35,6 +27,23 @@ Na página do SABIÁ LITE, em **Ajustes → Registro**:
 5. Para testar na hora, toque em **Enviar agora**: vai o registro de hoje até o momento.
 
 O toque em "Tudo certo", no topo da página, mostra até que dia o registro já foi enviado, ou o motivo da última falha.
+
+## E-mail de alerta
+
+Pelo mesmo script, o SABIÁ LITE manda um e-mail quando:
+
+- uma rega da agenda não acontece: a energia voltou tarde demais, a rega interrompida não foi retomada ou o setor caiu fora da janela de horário;
+- o controlador fica **3 horas sem dar sinal** (falta de energia, internet fora ou defeito), e de novo quando ele volta;
+- uma rega fica pausada além do limite e é parada;
+- o controlador reinicia por erro do programa, a bateria do relógio está fraca ou um firmware novo falha e o anterior volta.
+
+Pulos de propósito (solo com água, chuva, previsão de chuva, pausa) não geram e-mail.
+
+### Ligar (uma vez)
+
+1. Autorize o envio de e-mail no script: seção "E-mail de alerta" de [`comum/drive/README.md`](../comum/drive/README.md).
+2. Na página do SABIÁ LITE, em **Ajustes → Registro e nuvem**, ligue "E-mail de alerta" e salve.
+3. Toque em **Mandar e-mail de teste**.
 
 ## Painel no computador
 

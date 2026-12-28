@@ -35,6 +35,7 @@ struct Config {
   uint32_t sobreposicaoMs = 2000;         // troca: as duas válvulas abertas, bomba ligada
   uint32_t pausaEntreSetoresMs = 3000;    // depois de a bomba desligar, antes de religar
   uint32_t tempoMaximoS = 60UL * 60UL;    // limite de uma rega (RF13)
+  uint32_t pausaMaximaS = 60UL * 60UL;    // pausa esquecida: passado isso, para tudo (0 = sem limite)
   uint32_t tempoMaximoSetorS[NUM_SETORES] = {};  // limite por setor; 0 = usa o geral
   bool setorDesativado[NUM_SETORES] = {};        // setor que não pode regar
   bool aspersao[NUM_SETORES] = {};               // setor por aspersão (espera o vento nas regas automáticas)
@@ -65,6 +66,10 @@ struct Pedido {
   bool automatico;  // veio da agenda: setor de aspersão pode esperar o vento
 };
 
+// Última conferência de um setor da agenda, na hora em que ele vai começar (no Lite:
+// o sensor de solo). Devolve o tempo a regar; 0 tira o setor da fila.
+using Revisor = uint32_t (*)(uint8_t setor, uint32_t duracaoS);
+
 class Controlador {
  public:
   explicit Controlador(Saidas& saidas, const Config& config = Config());
@@ -75,6 +80,7 @@ class Controlador {
   // Troca os ajustes. Vale para os próximos pedidos e as próximas fases;
   // o que já está na fila mantém a duração com que entrou.
   void definirConfig(const Config& config) { config_ = config; }
+  void definirRevisor(Revisor revisor) { revisor_ = revisor; }
   const Config& config() const { return config_; }
 
   // Pede a rega de um setor. Durações acima do máximo (do setor ou geral) são cortadas no máximo.
@@ -96,6 +102,10 @@ class Controlador {
   bool pausar();                // desliga a bomba e congela o tempo do setor atual
   bool retomar();               // religa o setor pausado com o tempo que faltava
   bool pausado() const { return estado_ == Estado::Pausado; }
+  bool consumirPausaVencida();  // true uma vez, depois de a pausa passar do limite e parar tudo
+  // Quanto o setor atual já regou, sem o tempo pausado. Vale regando, pausado ou religando.
+  uint32_t regadoS() const;
+  uint32_t pausaRestanteS() const;  // quanto falta para a pausa parar tudo; 0 sem pausa ou sem limite
 
   // Avança a máquina de estados. Chamar sempre no loop, com millis().
   void tick(uint32_t agoraMs);
@@ -114,12 +124,15 @@ class Controlador {
   void removerDaFila(size_t indice);
   void iniciarProximo(uint32_t agoraMs, size_t indice);
   int proximoLiberado() const;  // índice na fila do primeiro que pode começar; -1 se nenhum
+  int escolherProximo();        // o mesmo, passando pelo revisor nas regas da agenda
+  uint32_t limitarDuracao(uint8_t setor, uint32_t duracaoS) const;  // corta no máximo do setor
   bool segurado(const Pedido& p) const;
   void mudar(Estado novo, uint32_t agoraMs);
   uint32_t decorrido(uint32_t agoraMs) const { return agoraMs - inicioEstadoMs_; }
 
   Saidas& saidas_;
   Config config_;
+  Revisor revisor_ = nullptr;
 
   Estado estado_ = Estado::Ocioso;
   uint32_t inicioEstadoMs_ = 0;
@@ -130,6 +143,8 @@ class Controlador {
   bool pularProximo_ = false; // encerrar o setor que está entrando, assim que entrar
   bool abortar_ = false;      // parar tudo
   bool segurarAspersao_ = false;
+  uint32_t regadoAntesS_ = 0;  // o que o setor atual regou antes das pausas
+  bool pausaVencida_ = false;
 
   Pedido fila_[CAPACIDADE_FILA] = {};
   size_t tamanho_ = 0;

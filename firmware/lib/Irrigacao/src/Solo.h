@@ -25,10 +25,14 @@ constexpr uint32_t SOLO_VALIDADE_S = 2UL * 3600UL;
 
 FaixaSolo faixaDoSolo(float umidadePct, const LimitesSolo& lim);
 const char* nomeDaFaixa(FaixaSolo f);
+FaixaSolo faixaDoNome(const char* nome);  // o contrário de nomeDaFaixa; Sem se não reconhecer
 
 // A decisão: quanto o setor rega (0 = pula). `idadeS` é a idade da leitura.
 // `valeu` diz se o solo decidiu (false: leitura velha ou sem sensor; a duração volta igual).
+// `doSensor`: a faixa que o próprio sensor calculou com os limites dele (sensor ouvido pelo
+// rádio, que não manda os limites). Sem ela, a faixa sai de `lim`.
 uint32_t regaPeloSolo(float umidadePct, uint32_t idadeS, const LimitesSolo& lim, uint32_t programadaS,
-                      uint32_t maximoS, FaixaSolo* faixa = nullptr, bool* valeu = nullptr);
+                      uint32_t maximoS, FaixaSolo* faixa = nullptr, bool* valeu = nullptr,
+                      FaixaSolo doSensor = FaixaSolo::Sem);
 
 }  // namespace sabia

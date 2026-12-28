@@ -2,6 +2,28 @@
 
 ## [0.1] - em desenvolvimento
 
+### Trazido do Sabiá (24/12/2026, até o commit `4af2f96`)
+- Volta automática: um firmware novo que reinicia nos primeiros 5 minutos volta sozinho para o anterior.
+- A internet (Drive, e-mail, previsão e hora) roda numa tarefa própria: rede ruim não trava a página.
+- Rega perdida numa queda de energia é refeita (até 3 h depois; dá para desligar) e a pausa tem limite de 60 min.
+- Caixa-preta da última reinicialização, alertas por e-mail (desligados de fábrica), evaporação pela internet como
+  padrão, calculadora de taxa do setor e aviso de chuva que o Bem-te-vi não marcou. Saiu o `/teste-pinos`.
+
+### Mudado e corrigido (24/12/2026)
+- O sensor de solo decide cada setor **na hora em que ele vai começar**, e não só quando a agenda chama; sensor do
+  rádio sem limites próprios usa a faixa que ele mesmo informa.
+- Depois de uma queda de energia, o que veio da agenda volta marcado assim (ainda espera o vento e confere o solo).
+- Sem entrar, a página não mostra o endereço do Drive, o nome do Wi-Fi nem a localização.
+- A atualização pelo Wi-Fi recusa o firmware de outro módulo.
+- Relógio: leitura sem sentido (fio solto, sem bateria) não vale; usa a hora da internet e acerta o relógio.
+- LoRa: o DIO1 saiu do GPIO 44 (preso ao chip da porta USB) para o 3. Quem já salvou os pinos troca em Ajustes.
+- Rótulos ligados aos campos nos Ajustes.
+- O Drive usa o script único de todos os módulos (`comum/drive/Sitio.gs`); saiu `tools/drive`.
+- Plataforma do PlatformIO com versão fixa, e o CI confere se a volta automática está no firmware.
+- O fuso vale desde que a placa liga: um reinício sem Wi-Fi não adianta mais o relógio em 3 h quando a hora vem
+  da internet.
+- Sensor sem notícia há muito tempo não volta a parecer novo.
+
 ### Atualizado (13/12/2026)
 - Base comum 0.4.0: ajustes pelo rádio em pedaços (`ComumLogica/src/Ajustes.h`, com testes) e o lado do módulo
   (`ComumRede/src/AjustesRadio.h`); `lerConfig()` e `aplicarConfig()` na base, usados pela página e pelo rádio.

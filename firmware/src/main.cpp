@@ -43,6 +43,7 @@
 
 #include "Agenda.h"
 #include "Controlador.h"
+#include "Medidor.h"
 #include "Retomada.h"
 #include "interface.h"
 #include "pinos.h"
@@ -68,6 +69,8 @@ class SaidasReles : public Saidas {
 // RF15: se o loop parar de rodar por 15 s, o watchdog reinicia o ESP. As saídas
 // voltam desligadas (RF14) e a rega segue pela retomada, depois da espera.
 constexpr uint32_t WATCHDOG_S = 15;
+constexpr uint32_t MAGICO_CAIXA_PRETA = 0x5AB1A002;  // muda quando a struct muda
+namespace sabia { RTC_NOINIT_ATTR CaixaPreta caixaPreta; }  // o extern de sistema.h está em sabia::
 
 static SaidasReles saidas;
 Ajustes sabia::ajustes;
@@ -93,6 +96,7 @@ static RTC_DS3231 rtc;
 #endif
 static bool temRtc = false;
 static bool rtcPerdeuHora = false;
+static bool relerRelogio = false;  // o RTC foi acertado: a leitura guardada está velha
 static bool horaPelaInternet = false;  // sem RTC, usando a hora da internet  // o RTC parou sem energia: bateria fraca ou faltando
 
 // Chuva: no Sabiá Lite não há pluviômetro; a chuva do Ninho vira basculadas
@@ -110,20 +114,29 @@ static void configurarSaidaSegura(uint8_t pino) {
 DadosTela sabia::lerDados() {
   // O relógio é lido no máximo 4 vezes por segundo, para não ocupar o I2C.
   static DadosTela d;
-  static uint32_t ultimaLeituraMs = 0;
-  bool lerRelogio = !d.temHora || millis() - ultimaLeituraMs >= 250;
+  static uint32_t ultimaTentativaMs = 0, ultimaLeituraMs = 0;
+  static bool tentou = false;
+  bool lerRelogio = relerRelogio || !tentou || millis() - ultimaTentativaMs >= 250;
   bool leu = false;
   uint16_t ano = 0;
   uint8_t mes = 0, dia = 0, hora = 0, minuto = 0, segundo = 0;
+  if (lerRelogio) {
+    tentou = true;
+    ultimaTentativaMs = millis();
+    relerRelogio = false;
+  }
   if (lerRelogio && temRtc) {
     DateTime agora = rtc.now();
     ano = agora.year(); mes = agora.month(); dia = agora.day();
     hora = agora.hour(); minuto = agora.minute(); segundo = agora.second();
-    leu = true;
-    horaPelaInternet = false;
-  } else if (lerRelogio) {
-    // Plano B, sem o RTC: a hora da internet (NTP), se já chegou. Sem internet
-    // depois de uma queda de energia, fica sem hora até ela voltar.
+    // Fio solto devolve números sem sentido, e o RTC que ficou sem bateria volta para 2000:
+    // nos dois casos a hora não vale, senão a rega sairia no dia ou na hora errados.
+    leu = ano >= 2024 && ano <= 2099 && mes >= 1 && mes <= 12 && dia >= 1 && dia <= 31 && hora <= 23 && minuto <= 59 && segundo <= 59;
+    if (leu) horaPelaInternet = false;
+  }
+  if (lerRelogio && !leu) {
+    // Plano B, sem o RTC (ou com ele sem hora certa): a hora da internet (NTP), se já chegou.
+    // Sem internet depois de uma queda de energia, fica sem hora até ela voltar.
     time_t s = time(nullptr);
     struct tm t;
     localtime_r(&s, &t);
@@ -135,6 +148,8 @@ DadosTela sabia::lerDados() {
       horaPelaInternet = true;
     }
   }
+  // Relógio sem resposta há mais de um minuto: melhor dizer "sem hora" que mostrar uma parada.
+  if (lerRelogio && !leu && d.temHora && millis() - ultimaLeituraMs > 60000UL) d.temHora = false;
   if (leu) {
     ultimaLeituraMs = millis();
     d.temHora = true;
@@ -166,6 +181,7 @@ bool sabia::horaDaInternet() { return horaPelaInternet; }
 bool sabia::acertarRelogio(uint16_t ano, uint8_t mes, uint8_t dia, uint8_t hora, uint8_t minuto, uint8_t segundo) {
   if (!temRtc || ano < 2024 || ano > 2099 || mes < 1 || mes > 12 || dia < 1 || dia > 31 || hora > 23 || minuto > 59 || segundo > 59) return false;
   rtc.adjust(DateTime(ano, mes, dia, hora, minuto, segundo));  // também apaga o aviso de parada do RTC
+  relerRelogio = true;
   rtcPerdeuHora = false;
   return true;
 }
@@ -358,7 +374,7 @@ static uint32_t minutoAgora() {
 }
 
 static bool mesmosSetores(const PontoSalvo& a, const PontoSalvo& b) {
-  if (a.n != b.n) return false;
+  if (a.n != b.n || a.pausada != b.pausada) return false;
   for (uint8_t i = 0; i < a.n; i++) if (a.itens[i].setor != b.itens[i].setor) return false;
   return true;
 }
@@ -376,9 +392,84 @@ static void salvarPontoSePreciso() {
   ultimoPontoMs = millis();
 }
 
+// ---------------------------------------------------------------------------
+// Agenda no loop, com a marca do último minuto ligado. É ela que permite fazer
+// depois a rega cujo horário passou com a energia fora.
+// ---------------------------------------------------------------------------
+static uint32_t vistoMin = 0, desdeGravado = 0;
+static uint8_t devendoGravado = 0;
+static bool perdidosVerificados = false;
+
+static void carregarMarca() {
+  vistoMin = memoria.getULong("visto", 0);
+  devendoGravado = memoria.getUChar("devendo", 0);
+  desdeGravado = memoria.getULong("devDesde", 0);
+}
+
+static void verificarPerdidos(const DadosTela& d) {
+  perdidosVerificados = true;
+  const ConfigRetomada& config = retomada.config();
+  if (!config.recuperar) return;
+  Perdidos p = agenda.anotarPerdidos(vistoMin, d.agora, config.recuperarMin, config.esperaS / 60UL, devendoGravado, desdeGravado);
+  char texto[TAMANHO_EVENTO];
+  if (p.tarde != 0) {
+    snprintf(texto, sizeof(texto), "Rega das %02u:%02u nao feita: energia voltou tarde", p.horaTarde / 60, p.horaTarde % 60);
+    registrarEvento(texto);
+    driveAlerta(texto);
+  }
+  if (p.fazer != 0) {
+    snprintf(texto, sizeof(texto), "Rega das %02u:%02u perdida na queda: comeca em %lu min", p.horaFazer / 60, p.horaFazer % 60,
+             static_cast<unsigned long>(config.esperaS / 60UL));
+    registrarEvento(texto);
+  }
+}
+
+static void rodarAgenda(const DadosTela& d) {
+  bool horaCerta = !rtcPerdeuHora;  // com o relógio parado sem energia, a data não vale
+  if (horaCerta && !perdidosVerificados) verificarPerdidos(d);
+  unsigned long inicio = agenda.devendoDesdeMin() % 1440UL;
+  if (agenda.tick(d.agora, retomada.aguardando())) {
+    char texto[TAMANHO_EVENTO];
+    snprintf(texto, sizeof(texto), "Rega das %02lu:%02lu comecando agora, com atraso", inicio / 60, inicio % 60);
+    registrarEvento(texto);
+  }
+  if (!horaCerta) return;
+  if (agenda.devendo() != devendoGravado || agenda.devendoDesdeMin() != desdeGravado) {
+    devendoGravado = agenda.devendo();
+    desdeGravado = agenda.devendoDesdeMin();
+    memoria.putULong("devDesde", desdeGravado);
+    memoria.putUChar("devendo", devendoGravado);
+  }
+  // Grava uma vez por minuto. O relógio acertado alguns minutos para trás não puxa a marca.
+  uint32_t m = minutoAbsoluto(d.agora);
+  if (m > vistoMin || vistoMin > m + 60) {
+    vistoMin = m;
+    memoria.putULong("visto", m);
+  }
+}
+
+// Pausa por chuva sem o pluviômetro ter contado nada: aviso na página.
+static AvisoPluviometro avisoPluv;
+bool sabia::avisoPluviometroAtivo() { return avisoPluv.ativo(); }
+void sabia::avisoPluviometroDispensar() { avisoPluv.dispensar(); }
+
+static void conferirPluviometro() {
+  if (!climaNinhoTemEstacao()) return;  // no Lite a chuva vem do Bem-te-vi: sem ele não há o que conferir
+  if (avisoPluv.tick(agenda.suspensoAteDia(), balancoChuva24hMm())) {
+    registrarEvento("Pausa por chuva, mas o Bem-te-vi nao marcou nada");
+  }
+}
+
 static void carregarPonto() {
   if (memoria.getBytesLength("ponto") != sizeof(PontoSalvo)) return;
   memoria.getBytes("ponto", &ultimoPonto, sizeof(ultimoPonto));
+  // A parte do setor que regou antes da queda nunca foi registrada (o registro sai
+  // quando o setor termina). Entra agora, uma vez só: zera no ponto guardado.
+  if (ultimoPonto.n > 0 && ultimoPonto.regadoS > 0) {
+    registrarRega(ultimoPonto.itens[0].setor, ultimoPonto.regadoS, true);
+    ultimoPonto.regadoS = 0;
+    memoria.putBytes("ponto", &ultimoPonto, sizeof(ultimoPonto));
+  }
   retomada.iniciar(ultimoPonto, minutoAgora(), millis());
   switch (retomada.estado()) {
     case EstadoRetomada::Aguardando:
@@ -388,8 +479,8 @@ static void carregarPonto() {
                     retomada.totalSetores() - 1, static_cast<unsigned long>(retomada.faltamS(millis())));
       break;
     case EstadoRetomada::Descartada:
-      Serial.printf("Energia ficou fora por %lu min: a rega interrompida nao sera retomada.\r\n",
-                    static_cast<unsigned long>(retomada.minutosSemEnergia()));
+      Serial.printf("Energia ficou fora por %lu min%s: a rega interrompida nao sera retomada.\r\n",
+                    static_cast<unsigned long>(retomada.minutosSemEnergia()), retomada.estavaPausada() ? " (estava pausada)" : "");
       break;
     default:
       break;
@@ -471,6 +562,7 @@ static void tratarComando(const String& linha) {
     return;
   }
   if (linha == "reiniciar") {
+    firmwareConfirmar();  // reinício pedido não é defeito
     Serial.print("Reiniciando...\r\n");
     Serial.flush();
     ESP.restart();
@@ -558,12 +650,18 @@ static void tratarComando(const String& linha) {
     case 'c': {
       uint32_t duracoes[NUM_SETORES];
       for (auto& d : duracoes) d = a;
-      Serial.printf("Ciclo: %u setores na fila\r\n", controlador.iniciarCiclo(duracoes));
+      uint8_t naFila = controlador.iniciarCiclo(duracoes);
+      if (naFila > 0) agenda.cancelarPerdidos();  // o ciclo já rega tudo
+      Serial.printf("Ciclo: %u setores na fila\r\n", naFila);
       break;
     }
     case 'p': controlador.pular(); Serial.print("Pulando setor\r\n"); break;
     case 'x': Serial.print(controlador.parar(a) ? "Setor parado\r\n" : "Setor nao encontrado\r\n"); break;
-    case 's': controlador.pararTudo(); Serial.print("Parando tudo\r\n"); break;
+    case 's':
+      controlador.pararTudo();
+      agenda.cancelarPerdidos();
+      Serial.print("Parando tudo\r\n");
+      break;
     case '?': mostrarEstado(); break;
     case 'a': mostrarAgenda(); break;
     default: ajuda(); return;
@@ -584,6 +682,35 @@ static void iniciarWatchdog() {
   esp_task_wdt_add(nullptr);  // vigia a tarefa do loop
 }
 
+static const char* nomeDaEtapa(uint8_t e) {
+  static const char* const nomes[] = {"-", "trava", "comandos", "retomada", "controlador", "sensores", "registro",
+                                      "tela", "ponto", "pagina", "rede", "hora", "drive", "previsao"};
+  return e < sizeof(nomes) / sizeof(nomes[0]) ? nomes[e] : "?";
+}
+
+static bool reinicioPorErro() {
+  esp_reset_reason_t r = esp_reset_reason();
+  return r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT || r == ESP_RST_WDT;
+}
+
+// Se o reinício foi por erro, diz em que parte cada tarefa estava e como estava a memória.
+static void registrarCaixaPreta() {
+  if (reinicioPorErro() && caixaPreta.magico == MAGICO_CAIXA_PRETA) {
+    char texto[TAMANHO_EVENTO];
+    snprintf(texto, sizeof(texto), "Travou em: loop=%s web=%s nuvem=%s", nomeDaEtapa(caixaPreta.etapaLoop),
+             nomeDaEtapa(caixaPreta.etapaWeb), nomeDaEtapa(caixaPreta.etapaNuvem));
+    registrarEvento(texto);
+    snprintf(texto, sizeof(texto), "Memoria %lu KB (min %lu)", static_cast<unsigned long>(caixaPreta.memoriaLivre / 1024),
+             static_cast<unsigned long>(caixaPreta.memoriaMinima / 1024));
+    registrarEvento(texto);
+    snprintf(texto, sizeof(texto), "Pilha: loop %lu web %lu nuvem %lu", static_cast<unsigned long>(caixaPreta.pilhaLoop),
+             static_cast<unsigned long>(caixaPreta.pilhaWeb), static_cast<unsigned long>(caixaPreta.pilhaNuvem));
+    registrarEvento(texto);
+  }
+  caixaPreta = CaixaPreta();
+  caixaPreta.magico = MAGICO_CAIXA_PRETA;
+}
+
 static const char* motivoDoReinicio() {
   switch (esp_reset_reason()) {
     case ESP_RST_POWERON: return "Controlador ligado";
@@ -597,15 +724,24 @@ static const char* motivoDoReinicio() {
   }
 }
 
-// Registra cada rega quando o setor termina, com o tempo que ficou aberto.
+// Registra cada rega quando o setor termina, com o tempo que ficou regando (sem as pausas).
 static void acompanharRegas(uint32_t agoraMs) {
-  static uint8_t setorAnterior = 0;
-  static uint32_t inicioMs = 0;
-  uint8_t setor = controlador.setorAtivo();
-  if (setor == setorAnterior) return;
-  if (setorAnterior != 0) registrarRega(setorAnterior, (agoraMs - inicioMs) / 1000UL);
-  setorAnterior = setor;
-  inicioMs = agoraMs;
+  static MedidorRega medidor;
+  uint8_t setor = 0;
+  uint32_t segundos = 0;
+  if (medidor.tick(controlador.setorAtivo(), controlador.pausado(), agoraMs, setor, segundos)) registrarRega(setor, segundos);
+}
+
+// Pausa esquecida: o controlador já parou tudo; aqui sai a espera da agenda e vai o aviso.
+static void conferirPausaVencida() {
+  if (!controlador.consumirPausaVencida()) return;
+  agenda.cancelarPendentes();
+  if (retomada.aguardando()) retomada.cancelar();
+  char texto[TAMANHO_EVENTO];
+  snprintf(texto, sizeof(texto), "Rega pausada ha %lu min: parei tudo",
+           static_cast<unsigned long>(controlador.config().pausaMaximaS / 60UL));
+  registrarEvento(texto);
+  driveAlerta(texto);
 }
 
 void setup() {
@@ -630,6 +766,7 @@ void setup() {
     configAplicar(doc.as<JsonVariantConst>());
   }
   carregarAgenda();
+  carregarMarca();
 
   radioIniciar();  // antes do display (dividem o SPI: o primeiro begin vale)
   interfaceIniciar();
@@ -637,6 +774,14 @@ void setup() {
   registroIniciar();  // pode levar alguns segundos na primeira vez (formata a memória)
   balancoIniciar();
   registrarEvento(motivoDoReinicio());
+  if (reinicioPorErro()) driveAlerta(motivoDoReinicio());
+  registrarCaixaPreta();
+  // O bootloader voltou para o firmware anterior: avisa uma vez.
+  if (firmwareVoltou() && !memoria.getBool("voltaAvisada", false)) {
+    memoria.putBool("voltaAvisada", true);
+    registrarEvento("Firmware novo nao confirmado: voltou o anterior");
+    driveAlerta("Firmware novo nao confirmado: voltou o anterior");
+  }
 
   delay(200);
   Serial.print("\r\nSABIA LITE v" SABIA_VERSAO "\r\n");
@@ -644,10 +789,22 @@ void setup() {
   if (rtcPerdeuHora) {
     Serial.print("Aviso: o relogio (RTC) parou sem energia: troque a bateria e acerte a hora\r\n");
     registrarEvento("Relogio parou sem energia: trocar a bateria do RTC");
+    driveAlerta("Relogio parou sem energia: trocar a bateria do RTC");
   }
   carregarPonto();
-  if (retomada.estado() == EstadoRetomada::Aguardando) registrarEvento("Energia voltou: rega esperando para retomar");
-  else if (retomada.estado() == EstadoRetomada::Descartada) registrarEvento("Energia voltou tarde demais: rega nao retomada");
+  {
+    char texto[TAMANHO_EVENTO];
+    char fora[24] = "";  // "(fora ~21 min)": só quando os dois lados tinham relógio
+    if (retomada.tempoForaConhecido()) snprintf(fora, sizeof(fora), " (fora ~%lu min)", static_cast<unsigned long>(retomada.minutosSemEnergia()));
+    if (retomada.estado() == EstadoRetomada::Aguardando) {
+      snprintf(texto, sizeof(texto), "Energia voltou%s: esperando para retomar", fora);
+      registrarEvento(texto);
+    } else if (retomada.estado() == EstadoRetomada::Descartada) {
+      snprintf(texto, sizeof(texto), "Energia voltou%s: %s", fora, retomada.estavaPausada() ? "pausada, nao retomada" : "rega nao retomada");
+      registrarEvento(texto);
+      driveAlerta(texto);
+    }
+  }
   webIniciar();
   ajuda();
   iniciarWatchdog();
@@ -656,11 +813,14 @@ void setup() {
 void loop() {
   esp_task_wdt_reset();
   if (reiniciarEmMs != 0 && static_cast<int32_t>(millis() - reiniciarEmMs) >= 0) {
+    firmwareConfirmar();  // reinício pedido não é defeito
     Serial.print("\r\nReiniciando...\r\n");
     Serial.flush();
     ESP.restart();
   }
+  caixaPreta.etapaLoop = ETAPA_TRAVA;  // se travar aqui, outra tarefa está segurando a trava
   travar();
+  caixaPreta.etapaLoop = ETAPA_COMANDOS;
   static String linha;
   while (Serial.available()) {
     char c = static_cast<char>(Serial.read());
@@ -681,14 +841,22 @@ void loop() {
     }
   }
 
+  caixaPreta.etapaLoop = ETAPA_RETOMADA;
   uint32_t agora = millis();
   Estado antes = controlador.estado();
   uint8_t setorAntes = controlador.setorAtivo();
+  uint8_t setorRetomado = retomada.primeiroSetor();
+  uint32_t faltaS = retomada.restanteS();
   if (retomada.tick(controlador, agora)) {
     Serial.print("\r\nRetomando a rega interrompida\r\n");
-    registrarEvento("Rega interrompida retomada");
+    char texto[TAMANHO_EVENTO];
+    if (faltaS >= 60) snprintf(texto, sizeof(texto), "Rega interrompida retomada: setor %u, faltam %lu min", setorRetomado, static_cast<unsigned long>((faltaS + 30) / 60));
+    else snprintf(texto, sizeof(texto), "Rega interrompida retomada: setor %u, faltam %lu s", setorRetomado, static_cast<unsigned long>(faltaS));
+    registrarEvento(texto);
   }
+  caixaPreta.etapaLoop = ETAPA_CONTROLADOR;
   controlador.tick(agora);
+  conferirPausaVencida();
   if (controlador.estado() != antes || controlador.setorAtivo() != setorAntes) {
     Serial.print("\r\n");
     mostrarEstado();
@@ -696,6 +864,7 @@ void loop() {
     Serial.print(linha);
   }
 
+  caixaPreta.etapaLoop = ETAPA_SENSORES;
   anemometroTick(agora);
   if (sensoresTick(agora)) {
     Leitura l = sensoresLeitura();
@@ -706,15 +875,27 @@ void loop() {
     registroLeitura(l);
   }
   cuidarDoVento(agora);
+  caixaPreta.etapaLoop = ETAPA_REGISTRO;
   registroTick(lerDados(), climaNinhoPulsosChuva());
   acompanharRegas(agora);
   radioTick(agora);
   ledTick(agora, controlador.setorAtivo() != 0);
 
+  caixaPreta.etapaLoop = ETAPA_TELA;
   DadosTela dados = lerDados();
-  if (dados.temHora) agenda.tick(dados.agora);  // sem relógio, a agenda não roda
+  if (dados.temHora) rodarAgenda(dados);  // sem relógio, a agenda não roda
   if (interfaceAtualizar(controlador, agenda, retomada, dados, agora)) salvarAgenda();
+  caixaPreta.etapaLoop = ETAPA_PONTO;
+  conferirPluviometro();
   salvarPontoSePreciso();
   destravar();
+  caixaPreta.etapaLoop = ETAPA_NENHUMA;
+  static uint32_t ultimaMedidaMs = 0;
+  if (millis() - ultimaMedidaMs >= 2000) {  // memória e pilha para a caixa-preta
+    ultimaMedidaMs = millis();
+    caixaPreta.memoriaLivre = ESP.getFreeHeap();
+    caixaPreta.memoriaMinima = ESP.getMinFreeHeap();
+    caixaPreta.pilhaLoop = uxTaskGetStackHighWaterMark(nullptr);
+  }
   delay(2);  // dá a vez à tarefa do servidor web
 }

@@ -4,7 +4,7 @@
 
 Versão enxuta do [Sabiá](https://github.com/jordan-malovini/sabia): controla os setores e a bomba, tem a tela na tampa, e recebe o clima e o solo da central [NINHO](https://github.com/jordan-malovini/ninho) em vez de medir sozinho.
 
-Autor: Jordan · Projeto futuro (só ideia, nada comprado) · Dezembro de 2026
+Autor: Jordan · Firmware pronto para testar, peças ainda não compradas · Dezembro de 2026
 
 ---
 
@@ -15,7 +15,7 @@ Autor: Jordan · Projeto futuro (só ideia, nada comprado) · Dezembro de 2026
 | Repositório | [sabia](https://github.com/jordan-malovini/sabia) | este |
 | Relés, bomba, tela e encoder | sim | sim |
 | Estação meteorológica | dentro da caixa | não; vem do [Bem-te-vi](https://github.com/jordan-malovini/bem-te-vi) pela central |
-| Rede | Wi-Fi da casa e Google Drive | LoRa até o NINHO; o Drive fica só no NINHO |
+| Rede | Wi-Fi e Google Drive | Wi-Fi (direto ou pelo NINHO) e LoRa opcional; Drive como o Sabiá |
 | Para quem | lugar com Wi-Fi, tudo numa caixa só | ecossistema completo, Wi-Fi longe |
 
 ## Por que existe
@@ -26,7 +26,8 @@ Autor: Jordan · Projeto futuro (só ideia, nada comprado) · Dezembro de 2026
 
 ## Papel no ecossistema
 
-- Fica sempre na tomada, então fica ligado o tempo todo: manda o estado das regas ao NINHO e recebe dele as ordens, a chuva, a temperatura e a umidade do solo.
+- Fica sempre na tomada, então fica ligado o tempo todo: manda o estado das regas ao NINHO e recebe dele as ordens, a chuva, a temperatura e a umidade do solo (dos João-de-Barro).
+- Com sensor de solo num setor, o solo decide na hora em que o setor vai começar: encharcado não rega.
 - **Continua regando sozinho se o NINHO cair**, pela agenda guardada nele, como o Sabiá já faz sem rede.
 - A lógica de rega (agenda, fila, um setor por vez, balanço hídrico que só economiza) vem do Sabiá.
 
@@ -42,9 +43,9 @@ Autor: Jordan · Projeto futuro (só ideia, nada comprado) · Dezembro de 2026
 
 ## Estado
 
-Firmware (11/12/2026): é o **firmware inteiro do Sabiá** (agenda A/B/C, fila, bomba, tela e encoder, balanço hídrico, retomada depois de queda de energia, previsão do tempo, registro, Google Drive, página igual) **sem a estação meteorológica**: saíram o BME280/BMP280, o sensor de luz, o pluviômetro e o anemômetro. Os pinos 13 e 14 ficaram livres para o LoRa.
+Firmware (24/12/2026): é o **firmware do Sabiá** (até o commit `4af2f96`) **sem a estação meteorológica**: saíram o BME280/BMP280, o sensor de luz, o pluviômetro e o anemômetro. O clima chega do Bem-te-vi (pelo NINHO ou pelo rádio LoRa) e o solo dos João-de-Barro. Compila para as duas placas e passa nos testes no computador; **ainda não testado na placa**.
 
-O clima agora tem um lugar para chegar do Ninho (`climaNinhoReceber` em `firmware/src/clima_ninho.cpp`). Enquanto a comunicação não existe, dá para testar pelo monitor serial com o comando `ninho`. Ainda não testado na placa. **Falta:** a comunicação com o Ninho, o LoRa e o MCP23017. **As peças só serão compradas depois que o João-de-Barro estiver pronto.**
+**Falta:** testar na placa, o rádio LoRa de verdade e o MCP23017 para mais de 8 setores. **As peças só serão compradas depois que o João-de-Barro estiver pronto.**
 
 ## Documentação e código
 

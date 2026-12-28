@@ -6,6 +6,8 @@
 //    página (só o hash), que nunca voltam para a página.
 
 #include <Arduino.h>
+#include <stdlib.h>
+#include <time.h>
 
 #include "sistema.h"
 
@@ -39,6 +41,15 @@ bool configGravar(JsonDocument& doc) {
   return memoria.putBytes("cfg", texto.c_str(), texto.length()) == texto.length();
 }
 
+// O relógio interno do ESP sobrevive a um reinício, mas o fuso não: sem isto, até o Wi-Fi conectar a
+// hora da internet sairia em UTC (3 h adiantada). No texto do fuso (POSIX) o sinal é ao contrário.
+static void definirFuso(int minutos) {
+  char tz[24];
+  snprintf(tz, sizeof(tz), "UTC%s%d:%02d", minutos > 0 ? "-" : "", abs(minutos) / 60, abs(minutos) % 60);
+  setenv("TZ", tz, 1);
+  tzset();
+}
+
 void configAplicar(JsonVariantConst cfg) {
   Ajustes novos;
   lerAjustes(cfg, novos);
@@ -46,11 +57,14 @@ void configAplicar(JsonVariantConst cfg) {
   novos.retomada.esperaS = 30;  // no simulador, meio minuto basta para ver a contagem
 #endif
   ajustes = novos;
+  definirFuso(ajustes.fusoMin);
   controlador.definirConfig(novos.controlador);
   retomada.definirConfig(novos.retomada);
+  if (!novos.retomada.recuperar) agenda.cancelarPerdidos();
   balancoAplicarAjustes();
   interfaceOpcoes(novos.luzSegundos, novos.travarComandos, novos.girarTela, novos.logoEmRepouso);
   previsaoAtualizarJa();
+  alertasAtualizarJa();
 }
 
 }  // namespace sabia
